@@ -37,3 +37,54 @@ tstdat <- tstdat[, c("hiv", "ever_test", "last_test", "undiag",
 attr(tstdat, "truth") <- truth
 
 save(tstdat, file = "data/tstdat.rda", compress = "bzip2")
+
+# ---- Shiny app example dataset: inst/shiny_ui/tstdat.csv --------------------
+# Richer than the package dataset so every input of the Shiny app can be
+# exercised: real age structure with age-varying incidence, informative
+# sampling weights (testers oversampled 3x), an `area` stratification
+# variable, binned testing times with an open-ended top bin, and 100
+# bootstrap replicate-weight columns (resample counts times the sampling
+# weight). Regenerating this file changes the app's example downloads and
+# the headless app tests' fixtures, but no package pins.
+set.seed(20260819)
+app <- sim_testing_data_age(n = 10000,
+                            incidence = c(0.010, 0.008, 0.005, 0.003, 0.002),
+                            age_breaks = c(25, 35, 45, 55),
+                            debut_age = 15,
+                            max_age = 65,
+                            tau = 0.71,
+                            ptruth = 0.85,
+                            ptreated = 0.40,
+                            oversample_testers = 3)
+n_app <- nrow(app)
+csv <- data.frame(hiv = app$hiv,
+                  ever_test = app$ever_test,
+                  last_test = app$last_test,
+                  undiag = app$undiag,
+                  report_pos = app$report_pos,
+                  biomarker_art = app$biomarker_art,
+                  low_viral = app$low_viral,
+                  age = app$age,
+                  weights = app$weights,
+                  area = sample(c("north", "south", "east"), n_app,
+                                replace = TRUE))
+
+# Binned testing times: 0-6, 6-12, 12-24 months, and an open-ended 24+ bin
+# whose upper bound is left missing (the app right-censors it at Inf).
+lo <- rep(24, n_app); up <- rep(NA_real_, n_app)
+lo[!is.na(csv$last_test) & csv$last_test < 6] <- 0
+up[!is.na(csv$last_test) & csv$last_test < 6] <- 6
+lo[!is.na(csv$last_test) & csv$last_test >= 6 & csv$last_test < 12] <- 6
+up[!is.na(csv$last_test) & csv$last_test >= 6 & csv$last_test < 12] <- 12
+lo[!is.na(csv$last_test) & csv$last_test >= 12 & csv$last_test < 24] <- 12
+up[!is.na(csv$last_test) & csv$last_test >= 12 & csv$last_test < 24] <- 24
+lo[is.na(csv$last_test)] <- NA
+csv$last_test_lower <- lo
+csv$last_test_upper <- up
+
+for(j in 1:100){
+  cnt <- tabulate(sample.int(n_app, n_app, replace = TRUE), nbins = n_app)
+  csv[[paste0("repwt", j)]] <- csv$weights * cnt
+}
+
+write.csv(csv, "inst/shiny_ui/tstdat.csv", row.names = FALSE)

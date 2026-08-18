@@ -120,6 +120,9 @@ MAX_YEARS <- 200
   n <- length(report_pos)
   if(n < 3)
     stop("Too few observations to perform estimation")
+  if(!is.numeric(testing_debut_age) || length(testing_debut_age) != 1 ||
+     !is.finite(testing_debut_age) || testing_debut_age < 0)
+    stop("testing_debut_age must be a single non-negative number")
   n1 <- length(biomarker_art)
   .assert(n == n1, msg = paste0("biomarker_art is of length ", n1, " expecting ", n))
   n1 <- length(low_viral)
@@ -170,9 +173,12 @@ MAX_YEARS <- 200
 
   tbl <- wtd.table(ever_test, weights=weights)
   .assert(length(tbl) == 2 & all(tbl > 0), msg="ever_test should have two unique values.")
-  .assert(all(na.omit(last_upper >= last_test)))
-  .assert(all(na.omit(age >= testing_debut_age)))
-  .assert(all(na.omit(age < 100)))
+  .assert(all(na.omit(last_upper >= last_test)),
+          msg="last_upper must be greater than or equal to last_test.")
+  .assert(all(na.omit(age >= testing_debut_age)),
+          msg="All non-missing age values must be greater than or equal to testing_debut_age.")
+  .assert(all(na.omit(age < 100)),
+          msg="All non-missing age values must be less than 100.")
   .assert(distribution != "empirical" || testing_debut_age == 0, msg = "The empirical distribution may only be used when testing_debut_age=0")
 
   if(!is.null(age_breaks)){
@@ -416,7 +422,27 @@ testing_incidence <- function(report_pos, hiv,
     }
     #B <- sweep(Q, 1, (1 - ph) * mu, "*")
     c <- pu * ph * mu
-    incidence <- solve(Q / 12) %*% c / ((1-ph)*mu)
+    # Incidence rates are constrained to be non-negative: the system
+    # c = (Q/12) y is solved by non-negative least squares (D10,
+    # FIX_PLAN.md). When the unconstrained solution is already positive,
+    # this equals the exact triangular solve; when a group would go
+    # negative it is clamped to the zero boundary and the remaining stock
+    # is redistributed by least squares.
+    yfit <- nnls(Q / 12, c)
+    incidence <- yfit$x / ((1-ph)*mu)
+    if(any(yfit$x == 0)){
+      ulab <- upper / 12
+      ulab[ulab == MAX_YEARS] <- Inf
+      zero_groups <- paste0("[", lower[yfit$x == 0] / 12, ", ",
+                            ulab[yfit$x == 0], ")", collapse = ", ")
+      warning(warningCondition(
+        paste0("Incidence in age group(s) ", zero_groups, " was estimated ",
+               "at the zero boundary. The age stratification is likely ",
+               "finer than the data support; consider fewer or wider age ",
+               "groups, uniform_missreport = TRUE, or supplying ptruth ",
+               "and ptreated."),
+        class = c("thi_boundary", "thi_condition")))
+    }
     transmission <- incidence * (1 - ph) / ph
     result <- do.call(rbind, sub_estimates)
     result$incidence <- incidence

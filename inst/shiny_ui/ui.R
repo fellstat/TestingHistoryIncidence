@@ -10,8 +10,8 @@ shinyUI(
       br(),
       p("The purpose of this tool is the estimation of incidence from a single cross-sectional survey utilizing self-reported testing history."),
       br(),br(),
-      p("You can get started with an example dataset available at:"),
-      a("Download",href="https://minhaskamal.github.io/DownGit/#/home?url=https://github.com/fellstat/TestingHistoryIncidence/blob/master/inst/shiny_ui/tstdat.csv"),
+      p("You can get started with an example dataset:"),
+      downloadButton("example_data", "Download Example Dataset"),
       br(),br(),p("Documentation for the application is available at:"),
       a("Documentation Wiki",href="https://github.com/fellstat/TestingHistoryIncidence/wiki/Shiny-App-Documentation"),
       br(),br(),p("and a youtube walkthrough can be found at"),
@@ -120,7 +120,7 @@ shinyUI(
               plotOutput("age_desc_plot", width = "100%", height = "200px"),
               verbatimTextOutput("age_desc_errors")
             ),
-            dataTableOutput("table"),
+            tableOutput("table"),
             width = 7
           )
         )
@@ -151,7 +151,8 @@ shinyUI(
                      radioButtons(
                        inputId = "uniform_missreport",
                        label = "Uniform Missreporting of Undiagnosed Status:",
-                       choices = c("False", "True")
+                       choices = c("False", "True"),
+                       selected = "True"
                      )
                    ),
                    wellPanel(
@@ -159,7 +160,7 @@ shinyUI(
                     conditionalPanel("input.rep_weights == null",
                       numericInput("nrep",
                                 "# of Bootstraps:",
-                                50, min=2)
+                                50, min=2, max=10000)
                     ),
                     conditionalPanel("input.rep_weights != null",
                       selectInput("type",

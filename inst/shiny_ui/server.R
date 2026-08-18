@@ -1,15 +1,26 @@
 
 
 library(shiny)
+library(shinyWidgets)
 library(promises)
 library(future)
-library(ShinyAsyncTools)
-plan(multiprocess)
+library(ipc)
+plan(multisession)
 library(ggplot2)
 library(TestingHistoryIncidence)
 options(shiny.maxRequestSize=300*1024^2)
 
 shinyServer(function(input, output, session) {
+
+  # The example dataset ships with the app, so it is served directly
+  # rather than linking through a third-party GitHub download proxy.
+  output$example_data <- downloadHandler(
+    filename = "tstdat.csv",
+    content = function(file){
+      file.copy("tstdat.csv", file)
+    },
+    contentType = "text/csv"
+  )
 
   get_raw_data <- reactive({
     inFile <- input$file1
@@ -32,7 +43,14 @@ shinyServer(function(input, output, session) {
     dat <- get_raw_data()
     if(is.null(dat) || input[[name]] == "")
       return(NULL)
-    as.numeric(dat[[input[[name]]]])
+    v <- suppressWarnings(as.numeric(dat[[input[[name]]]]))
+    n_coerced <- sum(is.na(v) & !is.na(dat[[input[[name]]]]))
+    if(n_coerced > 0)
+      showNotification(
+        paste0(n_coerced, " values of '", input[[name]],
+               "' could not be interpreted as numbers and became missing."),
+        id = paste0("coerce_", name), duration = 10, type = "warning")
+    v
   }
 
   get_categorical <- function(name){
@@ -67,7 +85,7 @@ shinyServer(function(input, output, session) {
 
   render_table <- function(name){
     renderTable({
-      v <- eval(parse(text=paste0("get_", name)))()
+      v <- get(paste0("get_", name), mode = "function")()
       table(v, useNA = "always", dnn=name)
     })
   }
@@ -122,7 +140,11 @@ shinyServer(function(input, output, session) {
   get_last_test_upper <-  reactive({
     low <- get_numeric("last_test_lower")
     up <- get_numeric("last_test_upper")
-    up[is.na(up) & !is.na(low) & low == max(low, na.rm=TRUE)]
+    if(is.null(up) || is.null(low) || all(is.na(low)))
+      return(up)
+    # The open-ended top bin ("tested more than X months ago") has a lower
+    # bound but no upper bound in the data; it is right-censored at Inf.
+    up[is.na(up) & !is.na(low) & low == max(low, na.rm=TRUE)] <- Inf
     up
   })
 
@@ -130,14 +152,9 @@ shinyServer(function(input, output, session) {
     get_categorical("strata")
   })
 
-  output$contents <- renderTable({
-    if(is.null(get_raw_data()))
-      return(NULL)
-
-    head(get_raw_data())
-  })
-
-  output$table <- renderDataTable({
+  # A plain table is enough for a six-row preview; the DataTables widget
+  # (shiny's deprecated built-in or the DT package) is not needed.
+  output$table <- renderTable({
     if(is.null(get_raw_data()))
       return(NULL)
 
@@ -148,7 +165,8 @@ shinyServer(function(input, output, session) {
     age <- get_age()
     if(is.null(age))
       return(NULL)
-    print(qplot(age, bins = 30))
+    print(ggplot(data.frame(age = age[!is.na(age)]), aes(x = age)) +
+            geom_histogram(bins = 30))
   })
 
   output$age_desc_errors <- renderText({
@@ -170,7 +188,8 @@ shinyServer(function(input, output, session) {
     lt <- get_last_test()
     if(is.null(lt))
       return(NULL)
-    print(qplot(lt, bins = 30) + xlab("Last HIV Test"))
+    print(ggplot(data.frame(lt = lt[!is.na(lt)]), aes(x = lt)) +
+            geom_histogram(bins = 30) + xlab("Last HIV Test"))
   })
 
   output$last_test_errors <- renderText({
@@ -218,8 +237,14 @@ shinyServer(function(input, output, session) {
 
   incidence <- reactiveVal()
   nclicks <- reactiveVal(0)
+  # A new set of estimates invalidates any bootstrap results computed from
+  # the previous one. (Writing reactive values from inside a render function
+  # is an anti-pattern: it could reset the concurrency guard while a
+  # bootstrap future was in flight.)
+  observeEvent(incidence(), {
+    boot_result(NULL)
+  })
   output$inc_results <- renderTable({
-    nclicks(0)
     report_pos <- get_report_pos()
     biomarker_art <- get_biomarker_art()
     low_viral <- get_low_viral()
@@ -236,7 +261,9 @@ shinyServer(function(input, output, session) {
     age <- get_age()
     strata <- get_strata()
 
-    testing_debut_age <- as.numeric(input$testing_debut_age)
+    testing_debut_age <- suppressWarnings(as.numeric(input$testing_debut_age))
+    if(length(testing_debut_age) != 1 || is.na(testing_debut_age))
+      stop("Age of Testing Debut must be a number (it may not be left blank).")
     distribution <- tolower(input$distribution)
     age_breaks <- as.numeric(input$age_breaks)
     if(length(age_breaks) ==0)
@@ -260,8 +287,7 @@ shinyServer(function(input, output, session) {
       stop("Required Variable Not Specified: Last Test")
     if(is.null(report_pos))
       stop("Required Variable Not Specified: Report Positive")
-    sm_strata <- min(table(strata))
-    if(!is.null(strata) && sm_strata < 5){
+    if(!is.null(strata) && min(table(strata)) < 5){
       stop("Stratifying Variable Has Strata With Too Few Observations")
     }
     if(is.null(biomarker_art))
@@ -325,28 +351,50 @@ shinyServer(function(input, output, session) {
         colnames(result)[1] <- "strata"
     }
     incidence(inc)
-    boot_result(NULL)
     as.data.frame(result)
   }, rownames=FALSE,
   width="400px", digits=4)
 
   interruptor <- AsyncInterruptor$new()
+  session$onSessionEnded(function(){
+    interruptor$destroy()
+  })
 
   boot_result <- reactiveVal()
   observeEvent(input$run,{
+    # All validation happens before the concurrency guard is taken: an
+    # early return after incrementing nclicks would lock the button forever
+    # (the guard is only released in the future's finally).
     if(nclicks() != 0){
-      print("Already running")
+      showNotification("A bootstrap is already running.")
       return(NULL)
+    }
+    if(is.null(incidence())){
+      showNotification("Compute the incidence estimates before running the bootstrap.")
+      return(NULL)
+    }
+    rep_weights <- get_rep_weights()
+    if(is.null(rep_weights)){
+      nrep <- suppressWarnings(as.numeric(input$nrep))
+      if(length(nrep) != 1 || is.na(nrep) || nrep != round(nrep) ||
+         nrep < 2 || nrep > 10000){
+        showNotification("# of Bootstraps must be a whole number between 2 and 10000.",
+                         type = "error")
+        return(NULL)
+      }
+      if(!is.null(get_weights()))
+        showNotification(
+          paste("Survey weights were supplied without replicate weights:",
+                "the bootstrap resamples individuals as a simple random",
+                "sample, which may misstate the variance for a complex",
+                "survey design."),
+          duration = 15, type = "warning")
+    }else{
+      nrep <- ncol(rep_weights)
     }
     nclicks(nclicks() + 1)
     boot_result(data.frame(Status="Running..."))
-    if(is.null(incidence()))
-      return(NULL)
-    nrep <- as.numeric(input$nrep)
     incc <- incidence()
-    rep_weights <- get_rep_weights()
-    if(!is.null(rep_weights))
-      nrep <- ncol(rep_weights)
 
     progress <- AsyncProgress$new(message="Generating Boostrap Samples")
     prog <- function(i, strata, nstrata){
@@ -383,7 +431,7 @@ shinyServer(function(input, output, session) {
                       blist[[i]] <- boot
                     }
                     do.call(rbind, blist)
-                  })  %...>% boot_result,
+                  }, seed = TRUE)  %...>% boot_result,
                   function(e) {
                       boot_result(NULL)
                       print(e$message)

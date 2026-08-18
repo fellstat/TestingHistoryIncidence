@@ -124,6 +124,63 @@ test_that("H-7: failed replicates are counted, warned about, and reported", {
   expect_output(suppressWarnings(print(bi)), "3 of 4 bootstrap replicates succeeded")
 })
 
+test_that("invalid testing_debut_age errors clearly instead of crashing the solve", {
+  # An NA debut age used to pass .check_params (na.omit made the age
+  # comparison vacuous) and detonate later as if(NA) in the stratified
+  # loop. Found by the author click-testing the app 2026-08-18.
+  data(tstdat)
+  age <- rep(15:64, 200)
+  expect_error(
+    with(tstdat, testing_incidence(report_pos, hiv, ever_test, last_test,
+           age = age, testing_debut_age = NA, age_breaks = c(25, 45))),
+    "single non-negative number")
+  expect_error(
+    with(tstdat, testing_incidence(report_pos, hiv, ever_test, last_test,
+           age = age, testing_debut_age = c(1, 2))),
+    "single non-negative number")
+  expect_error(
+    with(tstdat, testing_incidence(report_pos, hiv, ever_test, last_test,
+           age = age, testing_debut_age = 20)),
+    "greater than or equal to testing_debut_age")
+})
+
+test_that("D10: stratified incidence is non-negative; interior solutions equal the exact solve", {
+  # A world where the unconstrained solve goes negative in two groups
+  # (verified while measuring D10: seed 20260820 at n = 10000 with 3x
+  # tester oversampling).
+  set.seed(20260820)
+  dat <- sim_testing_data_age(n = 10000, oversample_testers = 3, tau = 0.71)
+  tr <- attr(dat, "truth")
+  expect_warning(
+    fit <- with(dat, testing_incidence(report_pos, hiv, ever_test, last_test,
+                  biomarker_art = biomarker_art, low_viral = low_viral,
+                  age = age, weights = weights,
+                  testing_debut_age = tr$debut_age,
+                  age_breaks = tr$age_breaks, aids_dist = tr$aids_dist)),
+    "zero boundary")
+  inc5 <- fit$incidence[1:5]
+  expect_true(all(inc5 >= 0))
+  expect_true(any(inc5 == 0))
+  # The unconstrained solve on the same fitted system is negative somewhere,
+  # and where it is interior the NNLS solution must match it exactly.
+  Qh <- attr(fit, "Q"); ch <- attr(fit, "c")
+  unc <- as.vector(solve(Qh / 12) %*% ch)
+  expect_true(any(unc < 0))
+
+  # Fully interior case: NNLS is the exact triangular solve.
+  data(tstdat)
+  age <- rep(15:64, 200)
+  s <- with(tstdat, testing_incidence(report_pos, hiv, ever_test, last_test,
+              biomarker_art = biomarker_art, low_viral = low_viral,
+              age = age, testing_debut_age = 13, age_breaks = c(25, 35, 45, 55)))
+  Q2 <- attr(s, "Q"); c2 <- attr(s, "c")
+  grp <- findInterval(age, c(13, 25, 35, 45, 55))
+  mu <- as.vector(table(grp)) / length(age)
+  ph <- s$phiv[1:5]
+  expect_equal(s$incidence[1:5],
+               as.vector(solve(Q2 / 12) %*% c2) / ((1 - ph) * mu))
+})
+
 test_that("H-1: the estimator runs once per bootstrap replicate, not twice", {
   data(tstdat)
   inc <- with(tstdat, testing_incidence(report_pos, hiv, ever_test, last_test,

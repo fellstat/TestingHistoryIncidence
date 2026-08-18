@@ -4,15 +4,26 @@
 \alias{testing_incidence}
 \title{Incindence from testing history}
 \usage{
-testing_incidence(report_pos, hiv, ever_test, last_test,
-  last_upper = last_test, biomarker_art = rep(FALSE, length(report_pos)),
-  low_viral = rep(FALSE, length(report_pos)), age = NULL,
-  testing_debut_age = 0, weights = rep(1,
-  length(report_pos))/length(report_pos), distribution = c("weibull",
-  "empirical"), test_pop = c("negative", "undiagnosed"), ptruth = NULL,
-  ptreated = NULL, aids_dist = function(x) pweibull(x/12, scale = 1/0.086,
-  shape = 2.516), age_breaks = NULL, subset = NULL,
-  uniform_missreport = FALSE)
+testing_incidence(
+  report_pos,
+  hiv,
+  ever_test,
+  last_test,
+  last_upper = last_test,
+  biomarker_art = rep(FALSE, length(report_pos)),
+  low_viral = rep(FALSE, length(report_pos)),
+  age = NULL,
+  testing_debut_age = 0,
+  weights = rep(1, length(report_pos))/length(report_pos),
+  distribution = c("weibull", "empirical"),
+  test_pop = c("negative", "undiagnosed"),
+  ptruth = NULL,
+  ptreated = NULL,
+  aids_dist = function(x) pweibull(x/12, scale = 1/0.086, shape = 2.516),
+  age_breaks = NULL,
+  subset = NULL,
+  uniform_missreport = FALSE
+)
 }
 \arguments{
 \item{report_pos}{A logical vector indicating whether each subject reported a positive hiv status}
@@ -25,9 +36,14 @@ testing_incidence(report_pos, hiv, ever_test, last_test,
 
 \item{last_upper}{A numeric vector indicating the upper bound of the months since last hiv test for each individual.}
 
-\item{biomarker_art}{A logical vector indicating whether ART antibodies are present. NA if test not done.}
+\item{biomarker_art}{A logical vector indicating whether ART biomarkers are present.
+This should only be TRUE for HIV positive subjects; values set on HIV negative
+records are ignored when estimating misreporting, with a warning. NA if test not done.}
 
-\item{low_viral}{A logical vector indicating whether viral load is <=1000}
+\item{low_viral}{A logical vector indicating whether an HIV positive subject has
+viral load <=1000. This should only be TRUE for HIV positive subjects (an
+uninfected person trivially has a low viral load); values set on HIV negative
+records are ignored when estimating misreporting, with a warning. NA if test not done.}
 
 \item{age}{A numeric vector indicating the age of each subject in years.}
 

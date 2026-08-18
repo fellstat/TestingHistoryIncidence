@@ -11,10 +11,11 @@ Depends: R (>= 2.10)
 Imports:
     survey,
     questionr,
-    survival
+    survival,
+    nnls
 Encoding: UTF-8
 LazyData: true
-RoxygenNote: 6.0.1
+RoxygenNote: 7.3.2
 Suggests: testthat,
     knitr,
     rmarkdown,
@@ -23,5 +24,6 @@ Suggests: testthat,
     shinyWidgets,
     promises,
     future,
-    ShinyAsyncTools
+    ipc,
+    ggplot2
 VignetteBuilder: knitr

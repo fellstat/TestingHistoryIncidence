@@ -4,9 +4,15 @@
 \alias{bootstrap_incidence}
 \title{Calculates bootstrap variability estimates}
 \usage{
-bootstrap_incidence(incidence, nrep = 1000, rep_weights = NULL,
+bootstrap_incidence(
+  incidence,
+  nrep = 1000,
+  rep_weights = NULL,
   type = c("BRR", "Fay", "JK1", "JKn", "bootstrap", "other"),
-  combined_weights = TRUE, show_progress = TRUE, ...)
+  combined_weights = TRUE,
+  show_progress = TRUE,
+  ...
+)
 }
 \arguments{
 \item{incidence}{a test_inc object returned by testing_incidence.}

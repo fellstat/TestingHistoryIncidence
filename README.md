@@ -10,14 +10,13 @@ To install the latest development version from the github repo run:
 # If devtools is not installed:
 # install.packages("devtools")
 
-devtools::install_github("fellstat/ShinyAsyncTools")
 devtools::install_github("fellstat/TestingHistoryIncidence", dependencies="Suggests")
 ```
 
 ## Resources
 
 
-* For a more detailed description of what can be done with the ``ShinyAsyncTools`` package, **[see the introductory vignette](http://htmlpreview.github.io/?https://github.com/fellstat/TestingHistoryIncidence/blob/master/inst/doc/tst_hist_vig.html)**.
+* For a more detailed description of what can be done with the ``TestingHistoryIncidence`` package, **[see the introductory vignette](http://htmlpreview.github.io/?https://github.com/fellstat/TestingHistoryIncidence/blob/master/inst/doc/tst_hist_vig.html)**.
 
 ## Shiny User Interface
 
@@ -26,3 +25,8 @@ A user interface to the methods is provided in the package, and can be launched 
 library(TestingHistoryIncidence)
 shiny_testing_history()
 ```
+
+**Privacy notice:** the application processes individual-level HIV serostatus
+and diagnosis data. It is intended for local use only; it has no
+authentication and echoes uploaded data back to the browser, so it must not
+be deployed to a public or shared Shiny server with real participant data.

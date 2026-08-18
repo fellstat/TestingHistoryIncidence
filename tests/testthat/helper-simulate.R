@@ -180,6 +180,10 @@ sim_testing_data <- function(n = 20000,
 #   * Diagnosis reporting and biomarkers follow sim_testing_data().
 #   * HIV-positive persons carry ever_test = tester and last_test = NA;
 #     only test_pop = "negative" analyses are supported for validation.
+#   * Optional informative sampling via oversample_testers, exactly as in
+#     sim_testing_data(): Poisson sampling from a 2n population with
+#     inclusion probability proportional to oversample_testers for testers,
+#     weights = inverse inclusion probabilities.
 #
 # attr(dat, "truth") records the generating parameters; `incidence` is the
 # per-group vector, ordered as the estimator orders its rows (youngest
@@ -198,13 +202,21 @@ sim_testing_data_age <- function(n = 50000,
                                  tslt_shape = 1.2,
                                  tslt_scale = 15,
                                  aids_shape = 2.516,
-                                 aids_rate = 0.086){
+                                 aids_rate = 0.086,
+                                 oversample_testers = 1){
 
   k <- length(age_breaks) + 1
   if(length(incidence) != k)
     stop("incidence must have one rate per age group (length(age_breaks) + 1)")
   lower <- c(debut_age, age_breaks)
   upper <- c(age_breaks, max_age)
+
+  # As in sim_testing_data(): with oversampling, generate a 2n population
+  # and Poisson-sample with inclusion probability proportional to
+  # oversample_testers for testers; weights are inverse inclusion
+  # probabilities.
+  n_target <- n
+  n <- if(oversample_testers == 1) n else 2L * n
 
   age <- runif(n, debut_age, max_age)
 
@@ -245,6 +257,18 @@ sim_testing_data_age <- function(n = 50000,
   ever_test[hiv] <- tester[hiv]
   last_test[hiv] <- NA_real_
 
+  if(oversample_testers == 1){
+    keep <- rep(TRUE, n)
+    weights <- rep(1, n)
+  }else{
+    raw <- ifelse(tester, oversample_testers, 1)
+    pi <- raw * n_target / sum(raw)
+    if(any(pi >= 1))
+      stop("oversample_testers too extreme for requested n: inclusion probability >= 1")
+    keep <- runif(n) < pi
+    weights <- 1 / pi
+  }
+
   dat <- data.frame(report_pos = report_pos,
                     biomarker_art = biomarker_art,
                     low_viral = low_viral,
@@ -252,8 +276,9 @@ sim_testing_data_age <- function(n = 50000,
                     ever_test = ever_test,
                     last_test = last_test,
                     age = age,
-                    weights = rep(1, n),
-                    undiag = undiag)
+                    weights = weights,
+                    undiag = undiag)[keep, , drop = FALSE]
+  row.names(dat) <- NULL
 
   aids_dist <- function(x) pweibull(x / 12, scale = 1 / aids_rate,
                                     shape = aids_shape)
@@ -270,6 +295,7 @@ sim_testing_data_age <- function(n = 50000,
                              aids_shape = aids_shape,
                              aids_rate = aids_rate,
                              aids_dist = aids_dist,
+                             oversample_testers = oversample_testers,
                              pooled_incidence_definition =
                                "sum(incidence * mu * (1 - phiv)) / sum(mu * (1 - phiv)), mu and phiv realized per group")
   dat

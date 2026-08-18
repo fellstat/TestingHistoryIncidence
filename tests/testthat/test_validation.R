@@ -74,17 +74,56 @@ test_that("empirical path recovers truth (equal weights)", {
 # off-the-rails band: its per-run SD is 114%, and these ten seeds land at
 # 1.65x truth (a ~1.8 SE excursion of the 10-seed mean; the 100-seed mean
 # is 0.85x truth).
+test_that("age-stratified path recovers truth under informative sampling (3x tester oversample)", {
+  # Exercises the weighted Q-matrix averaging (H-5). Measured 2026-08-18
+  # (n = 50000, 40 seeds): group mean deviations -3.3/-5.4/-1.9/+0.3/-21%
+  # (all |z| < 2; top group per-run SD 156%), pooled -4.4%. Tolerances are
+  # ~3 SEs of the 10-seed means used here.
+  true_inc <- c(0.010, 0.008, 0.005, 0.003, 0.002)
+  runs <- t(sapply(1:10, function(seed){
+    set.seed(seed)
+    dat <- sim_testing_data_age(n = 50000, incidence = true_inc,
+                                oversample_testers = 3)
+    tr <- attr(dat, "truth")
+    # The zero-boundary warning (D10) is expected on a minority of seeds.
+    est <- withCallingHandlers(
+      with(dat, testing_incidence(report_pos = report_pos, hiv = hiv,
+                  ever_test = ever_test, last_test = last_test,
+                  biomarker_art = biomarker_art, low_viral = low_viral,
+                  age = age, weights = weights,
+                  testing_debut_age = tr$debut_age,
+                  age_breaks = tr$age_breaks, aids_dist = tr$aids_dist)),
+      thi_boundary = function(w) invokeRestart("muffleWarning"))
+    est$incidence
+  }))
+  m <- colMeans(runs)
+  pooled_truth <- 0.00584
+
+  expect_lt(abs(m[1] / true_inc[1] - 1), 0.15)
+  expect_lt(abs(m[2] / true_inc[2] - 1), 0.35)
+  expect_lt(abs(m[3] / true_inc[3] - 1), 0.50)
+  expect_lt(abs(m[4] / true_inc[4] - 1), 0.80)
+  expect_lt(abs(m[6] / pooled_truth - 1), 0.20)
+  # Top bin: off-the-rails band only (weakly identified under the frame
+  # cap; see the unweighted test's header note).
+  expect_gt(m[5], 0.05 * true_inc[5])
+  expect_lt(m[5], 2.60 * true_inc[5])
+})
+
 test_that("age-stratified path recovers truth for groups below the top bin", {
   true_inc <- c(0.010, 0.008, 0.005, 0.003, 0.002)
   runs <- t(sapply(1:10, function(seed){
     set.seed(seed)
     dat <- sim_testing_data_age(n = 50000, incidence = true_inc)
     tr <- attr(dat, "truth")
-    est <- with(dat, testing_incidence(report_pos = report_pos, hiv = hiv,
+    # The zero-boundary warning (D10) is expected on a minority of seeds.
+    est <- withCallingHandlers(
+      with(dat, testing_incidence(report_pos = report_pos, hiv = hiv,
                   ever_test = ever_test, last_test = last_test,
                   biomarker_art = biomarker_art, low_viral = low_viral,
                   age = age, testing_debut_age = tr$debut_age,
-                  age_breaks = tr$age_breaks, aids_dist = tr$aids_dist))
+                  age_breaks = tr$age_breaks, aids_dist = tr$aids_dist)),
+      thi_boundary = function(w) invokeRestart("muffleWarning"))
     est$incidence
   }))
   m <- colMeans(runs)
