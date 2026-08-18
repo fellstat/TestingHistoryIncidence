@@ -1,7 +1,7 @@
 
 #' @author Ian E. Fellows \email{ian@fellstat.com}
-#' @importFrom survey svrVar as.svrepdesign svydesign svymean
-#' @importFrom stats weights optim pgamma pweibull var dgamma dweibull quantile na.omit optimise qnorm
+#' @importFrom survey svrVar
+#' @importFrom stats weights optim pweibull var dweibull na.omit optimise qnorm weighted.mean
 #' @importFrom questionr wtd.table
 #' @importFrom nnls nnls
 NULL

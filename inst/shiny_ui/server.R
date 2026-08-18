@@ -336,7 +336,7 @@ shinyServer(function(input, output, session) {
                                           uniform_missreport=uniform_missreport)
       }
       result <- inc
-      for(i in 1:length(inc)){
+      for(i in seq_along(inc)){
         result[[i]] <- cbind(names(result)[[i]], result[[i]])
         if(!is.null(age_breaks)){
           result[[i]] <- cbind(row.names(result[[i]]), result[[i]])
@@ -396,7 +396,7 @@ shinyServer(function(input, output, session) {
     boot_result(data.frame(Status="Running..."))
     incc <- incidence()
 
-    progress <- AsyncProgress$new(message="Generating Boostrap Samples")
+    progress <- AsyncProgress$new(message="Generating Bootstrap Samples")
     prog <- function(i, strata, nstrata){
       interruptor$execInterrupts()
       progress$set(( (strata - 1) * nrep + i) / (nrep*nstrata))
@@ -409,7 +409,7 @@ shinyServer(function(input, output, session) {
                   future({
                     blist <- list()
                     nstrata <- length(incc)
-                    for(i in 1:nstrata){
+                    for(i in seq_len(nstrata)){
                       callback <- function(k) prog(k, i, nstrata)
                       if(is.null(rep_weights))
                         boot <- as.data.frame(summary(bootstrap_incidence(incc[[i]],

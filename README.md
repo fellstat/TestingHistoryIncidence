@@ -1,5 +1,5 @@
-# Incidence from Testing History in Crosssectional Surveys
-the `TestingHistoryIncidence` package utilizes crosssectional survey data containing information on partcipants' testing history and diagnosis to estimate incidence.
+# Incidence from Testing History in Cross-Sectional Surveys
+The `TestingHistoryIncidence` package utilizes cross-sectional survey data containing information on participants' testing history and diagnosis to estimate incidence.
 
 
 

@@ -23,7 +23,7 @@ library(pander)
 panderOptions('table.alignment.default', function(df) rep("left",ncol(df)))
 ```
 ## Introduction
-HIV incidence is challenging to estimate, especially when only cross-sectional survey data is available, or the population of interest is hard to reach. Method utilizing recency assays require sample sizes in the tens of thousands and are sensitive to difficult to measure parameters such as the false recency rate and mean duration of recent infection.
+HIV incidence is challenging to estimate, especially when only cross-sectional survey data is available, or the population of interest is hard to reach. Methods utilizing recency assays require sample sizes in the tens of thousands and are sensitive to difficult to measure parameters such as the false recency rate and mean duration of recent infection.
 
 The methods implemented in this package allow for the estimation of incidence from a single cross-sectional survey utilizing self-reported testing history. The basic idea is fairly intuitive. Individuals begin uninfected, and become infected at a certain rate. Those new infections start out undiagnosed and become diagnosed cases at a certain rate.
 
@@ -35,13 +35,13 @@ All things being equal:
 * An increase in infection rate --> A larger undiagnosed population
 * An increase in the diagnosis rate --> A smaller undiagnosed population
 
-In fact, if we know the size of the undiagnosed population are the diagnosis rate (i.e. the expected time from infection to diagnosis ($E(TID)$)), then we also know the rate of infection. This is governed by the fundamental epidemic equation 
+In fact, if we know the size of the undiagnosed population and the diagnosis rate (i.e. the expected time from infection to diagnosis ($E(TID)$)), then we also know the rate of infection. This is governed by the fundamental epidemic equation 
 $$P(U) = rE(TID),$$
 where $P(U)$ is the proportion undiagnosed and $r$ is the rate of infection.
 
 In this package we assume that individuals become diagnosed either due to regular testing, or due to symptomatic progression to AIDS, whichever comes first. The rate at which individuals engage in testing and the distribution of time between tests is estimated from individuals' self-reported last HIV test.
 
-The proportion undiagnosed $P(U)$ is estimated using the fraction of individuals reporting never having been diagnosed before. Due to the potential for miss-reporting, viral load and art biomarkers may be used to correct for miss-reporting using the rate of miss-reporting among those who are treated cases.
+The proportion undiagnosed $P(U)$ is estimated using the fraction of individuals reporting never having been diagnosed before. Due to the potential for misreporting, viral load and art biomarkers may be used to correct for misreporting using the rate of misreporting among those who are treated cases.
 
 ## Installing the Package
 
@@ -50,7 +50,7 @@ The development version of the package may be installed through github
 # If devtools is not installed:
 # install.packages("devtools")
 
-devtools::install_github("fellstat/TestingHistoryIncidence", subdir="TestingHistoryIncidence")
+devtools::install_github("fellstat/TestingHistoryIncidence", dependencies="Suggests")
 ```
 
 ## Basic Usage
@@ -68,7 +68,7 @@ head(tstdat)
 summary(tstdat)
 ```
 
-This dataset has variables defines as:
+This dataset has variables defined as:
 
 * 'hiv' - HIV status
 * 'ever_test' - Reported having ever had an HIV test.
@@ -94,15 +94,15 @@ pander(inc)
 
 Here we see an estimated incidence of `r round(inc[1,1]*100,2)`%. Transmission rate is defined as the number of infections per infected individual and is estimated to be `r round(inc[1,2]*100,2)`%. The other reported quantities are:
 
-* 'pundiag': The estimated proportion of positive cases that are undiagnosed after removing treated cases and adjusting for miss-reporting.
- 'psay_undiag': The proportion of positive cases that report being undiagnosed.
+* 'pundiag': The estimated proportion of positive cases that are undiagnosed after removing treated cases and adjusting for misreporting.
+* 'psay_undiag': The proportion of positive cases that report being undiagnosed.
 * 'pmiss_class': the proportion whose diagnosis status is incorrectly reported by the individual and are observed as treated due to viral load or art biomarkers.
 * 'phiv': The proportion with a positive diagnosis.
-* 'ptester': The proportion who have ever been tested.
-* 'mean_time_since_last_test': the mean tie since last test in years.
+* 'ptester': The model-based estimate of the proportion of the population that engages in testing.
+* 'mean_time_since_last_test': the mean time since last test in years.
 * 'tid': mean time between infection and diagnosis in years.
 * 'ptruth' the proportion of positive individuals that correctly report their status.
-* 'ptreated': the proportion of positive indivudals who are identified as treated by viral load or biomarker.
+* 'ptreated': the proportion of positive individuals who are identified as treated by viral load or biomarker.
 
 Next, we refine the estimate of $E(TID)$ using age. Very young children often do not engage in regular HIV testing, so the observed last test is censored based on the initiation of regular testing. If individuals debut into testing at 13 years old in this population, we adjust for this censoring using the `testing_debut_age` parameter.
 ```{r}
@@ -120,7 +120,7 @@ We see that in this dataset, censoring does not have a large impact. It is most 
 
 ## Subsetting
 
-The `testing_incidence` function takes a logical `subset` parameter, which may be used to define sub-populations of interest (e.g. race or geographic location). If `uniform_missreport` is set to `TRUE` then the rate of miss reporting of undiagnosed status is calculated over the whole population, otherwise the calculation is restricted to the subset.
+The `testing_incidence` function takes a logical `subset` parameter, which may be used to define sub-populations of interest (e.g. race or geographic location). If `uniform_missreport` is set to `TRUE` then the rate of misreporting of undiagnosed status is calculated over the whole population, otherwise the calculation is restricted to the subset.
 
 ```{r}
 subset <- c(rep(TRUE,1000),rep(FALSE,9000))
@@ -180,7 +180,7 @@ pander(summary(boots))
 The reported quantities are:
 
 * 'incidence': The point estimate of incidence.
- 'transmission': The point estimate of transmission rate.
+* 'transmission': The point estimate of transmission rate.
 * 'se': The standard error of incidence and transmission rate (respectively).
 * 'ci_lower': The lower limit of the 95% confidence interval.
 * 'ci_upper': The upper limit of the 95% confidence interval.
@@ -191,13 +191,14 @@ The reported quantities are:
 Survey weights from any sampling design may be included in the analysis through the `weights` parameter.
 
 ```{r}
+set.seed(1)
 weights <- runif(10000)
 inc <- testing_incidence(report_pos, hiv,
                                         ever_test, last_test, biomarker_art=biomarker_art, low_viral=low_viral, age=age, testing_debut_age=13, weights=weights)
 
 ```
 
-The `bootrap_incidence` function supports survey bootstrap and jackknife uncertainty estimates via replication weights (`rep_weights`). The type of replication weights is specified by the `type` parameter. See `help("svrrepdesign")` for more information on the types of replication weights supported. Let's begin by generating 25 replication weights from a simple stratified survey design.
+The `bootstrap_incidence` function supports survey bootstrap and jackknife uncertainty estimates via replication weights (`rep_weights`). The type of replication weights is specified by the `type` parameter. See `help("svrepdesign")` for more information on the types of replication weights supported. Let's begin by generating 25 replication weights from a simple stratified survey design.
 
 ```{r}
 library(survey)
@@ -211,7 +212,7 @@ rep_weights <- des1$repweights * weights # create combined replication weights
 head(rep_weights)
 ```
 
-Now we can feed these replication weights into `bootrap_incidence` to get our uncertainty estimates.
+Now we can feed these replication weights into `bootstrap_incidence` to get our uncertainty estimates.
 
 ```{r}
 boots <- bootstrap_incidence(inc, rep_weights = rep_weights, type="bootstrap")

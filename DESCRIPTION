@@ -2,10 +2,12 @@ Package: TestingHistoryIncidence
 Type: Package
 Title: Estimate Incidence from Testing History
 Version: 0.1.0
-Author: Ian Fellows
-Maintainer: Ian Fellows <ian@fellstat.com>
-Description: Utilizes crosssectional survey data containing information on
-    partcipants' testing history and diagnosis to estimate incidence.
+Authors@R: person("Ian", "Fellows", email = "ian@fellstat.com",
+    role = c("aut", "cre"))
+Description: Utilizes cross-sectional survey data containing information on
+    participants' testing history and diagnosis to estimate incidence.
+URL: https://github.com/fellstat/TestingHistoryIncidence
+BugReports: https://github.com/fellstat/TestingHistoryIncidence/issues
 License: MIT + file LICENSE
 Depends: R (>= 2.10)
 Imports:

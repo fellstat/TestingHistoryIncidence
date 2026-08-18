@@ -15,6 +15,8 @@ MAX_YEARS <- 200
   # beyond the last take the final Kaplan-Meier value.
   inds <- findInterval(times, tdist$time)
   test_surv <- c(1, tdist$surv)[inds + 1]
+  if(min(test_surv) == 1)
+    stop("No testing events observed in the fitting population; the empirical testing time distribution cannot be estimated.")
   test_surv_cond <- (test_surv - min(test_surv)) / (1-min(test_surv))
 
   # Calculate tau=P(TESTER) Taking into account censoring
@@ -44,10 +46,9 @@ MAX_YEARS <- 200
 
   exact_time <- all(na.omit(last_test == last_upper))
 
-  miss_test <- is.na(last_test) | is.na(last_upper)
   time_at_risk[time_at_risk == 0] <- 1
   event <- ever_test
-  censored <- last_test > time_at_risk & !is.na(last_test) | is.na(time_at_risk)
+  censored <- last_test > time_at_risk & !is.na(last_test)
   event[censored] <- FALSE
   last_upper[censored] <- last_test[censored] <- NA
 
@@ -100,13 +101,17 @@ MAX_YEARS <- 200
 }
 
 .assert <- function(..., msg=NULL){
-  if(is.null(msg)){
-    msg <- paste(deparse(substitute(...)),"is not true.")
+  conds <- list(...)
+  exprs <- as.list(substitute(list(...)))[-1]
+  for(i in seq_along(conds)){
+    ok <- conds[[i]]
+    if(!(is.logical(ok) && !anyNA(ok) && all(ok))){
+      if(is.null(msg))
+        msg <- paste(deparse(exprs[[i]]), "is not true.")
+      stop(msg)
+    }
   }
-  tr <- try(stopifnot(...), silent=TRUE)
-  if(inherits(tr, "try-error"))
-    stop(msg)
-
+  invisible(TRUE)
 }
 
 #checks testing_incidence parameters and throws errors if they are invalid
@@ -139,12 +144,15 @@ MAX_YEARS <- 200
     n1 <- length(age)
     .assert(n == n1, msg = paste0("age is of length ", n1, " expecting ", n))
   }
+  n1 <- length(weights)
+  .assert(n == n1, msg = paste0("weights is of length ", n1, " expecting ", n))
+  # Zeros are permitted: replicate weights legitimately assign zero weight
+  # to units outside a resample.
+  if(!is.numeric(weights) || anyNA(weights) || any(weights < 0) ||
+     sum(weights) <= 0)
+    stop("weights must be non-negative numbers with no missing values and a positive sum")
   if(!is.null(subset)){
     .assert(is.logical(subset), length(subset) == n)
-    #if(uniform_missreport && (is.null(ptruth) || is.null(ptreated))){
-    #  has_trt <- sum((low_viral | biomarker_art) * weights, na.rm=TRUE) > 0
-    #  .assert(has_trt, msg="Unable to estimate missreporting as no treated cases are present")
-    #}
     subset[is.na(subset)] <- FALSE
     report_pos <- report_pos[subset]
     biomarker_art <- biomarker_art[subset]
@@ -155,16 +163,7 @@ MAX_YEARS <- 200
     last_upper <- last_upper[subset]
     age <- age[subset]
     weights <- weights[subset]
-    #if(!uniform_missreport && (is.null(ptruth) || is.null(ptreated))){
-    #  has_trt <- sum((low_viral | biomarker_art) * weights, na.rm=TRUE) > 0
-    #  .assert(has_trt, msg="Unable to estimate missreporting as no treated cases are present. Try using uniform_missreport=TRUE.")
-    #}
-  }#else{
-  #  if(is.null(ptruth) || is.null(ptreated)){
-  #    has_trt <- sum((low_viral | biomarker_art) * weights, na.rm=TRUE) > 0
-  #    .assert(has_trt, msg="Unable to estimate missreporting as no treated cases are present.")
-  #  }
-  #}
+  }
   tbl <- wtd.table(report_pos, weights=weights)
   .assert(length(tbl) == 2 & all(tbl > 0), msg="report_pos should have two unique values.")
 
@@ -188,7 +187,7 @@ MAX_YEARS <- 200
   TRUE
 }
 
-#' Incindence from testing history
+#' Incidence from testing history
 #'
 #' @param report_pos A logical vector indicating whether each subject reported a positive hiv status
 #' @param biomarker_art A logical vector indicating whether ART biomarkers are present.
@@ -199,7 +198,7 @@ MAX_YEARS <- 200
 #' uninfected person trivially has a low viral load); values set on HIV negative
 #' records are ignored when estimating misreporting, with a warning. NA if test not done.
 #' @param hiv A logical vector indicating hiv status
-#' @param ever_test A logical vector indicating whether the subject had eer had an hiv test.
+#' @param ever_test A logical vector indicating whether the subject had ever had an hiv test.
 #' @param last_test A numeric vector indicating the time since last hiv test in months. If testing times are binned into buckets, this is the lower bound of the months since last hiv test.
 #' @param age A numeric vector indicating the age of each subject in years.
 #' @param testing_debut_age The age at which individuals begin engaging in regular testing.
@@ -207,14 +206,14 @@ MAX_YEARS <- 200
 #' @param weights Survey weights
 #' @param distribution Either "empirical", or "weibull." This controls the family of distribution used to
 #' model time since last test. "empirical" may not be used with binned testing times.
-#' @param test_pop If "negative', the time since last negative is calculated amoung the HIV- population, otherwise it is calculated of those who report being undiagnosed.
+#' @param test_pop If "negative", the time since last test is calculated among the HIV- population, otherwise it is calculated among those who report being undiagnosed.
 #' @param ptruth The proportion of the diagnosed hiv positive population that would report being hiv positive.
 #' If NULL, this is estimated using biomarker_art and low_viral.
-#' @param ptreated The proportion of hiv positive individuals with postive biomarker_art or low_viral.
-#' @param age_breaks age stratification break points.
+#' @param ptreated The proportion of hiv positive individuals with positive biomarker_art or low_viral.
 #' If NULL, this is estimated from the data.
+#' @param age_breaks age stratification break points.
 #' @param aids_dist The distribution function of time from infection to aids in months.
-#' @param uniform_missreport If true, the rate of missreporting of undiagnosed status is conisuered uniform over the age strata.
+#' @param uniform_missreport If true, the rate of misreporting of undiagnosed status is considered uniform over the age strata.
 #' @param subset An optional vector specifying a subset of observations on which to perform the analysis. If uniform_missreport is TRUE, ptruth and ptreated are calculated over the full data.
 #' @details
 #' When time since last test is grouped into bins, last_upper should always be greater than last_test,
@@ -223,15 +222,15 @@ MAX_YEARS <- 200
 #' @return A data.frame of class test_inc with elements:
 #' 'incidence': the estimated incidence.
 #' 'transmission rate': the estimated transmission rate.
-#' 'pundiag': The estimated proportion of positive cases that are undiagnosed after removing treated cases and adjusting for miss-reporting.
+#' 'pundiag': The estimated proportion of positive cases that are undiagnosed after removing treated cases and adjusting for misreporting.
 #' 'psay_undiag': The proportion of positive cases that report being undiagnosed.
 #' 'pmiss_class': the proportion whose diagnosis status is incorrectly reported by the individual and are observed as treated due to viral load or art biomarkers.
 #' 'phiv': The proportion with a positive diagnosis.
-#' 'ptester': The proportion who have ever been tested.
-#' 'mean_time_since_last_test': the mean tie since last test in years.
+#' 'ptester': The model-based estimate of the proportion of the population that engages in testing.
+#' 'mean_time_since_last_test': the mean time since last test in years.
 #' 'tid': mean time between infection and diagnosis in years.
 #' 'ptruth' the proportion of positive individuals that correctly report their status.
-#' 'ptreated': the proportion of positive indivudals who are identified as treated by viral load or biomarker.
+#' 'ptreated': the proportion of positive individuals who are identified as treated by viral load or biomarker.
 #'
 #' @examples
 #'   data(tstdat)
@@ -370,7 +369,7 @@ testing_incidence <- function(report_pos, hiv,
     upper <- c()
     mu <- c()
     k <- length(age_breaks) + 1
-    for(i in 1:k){
+    for(i in seq_len(k)){
       ua <- if(i > length(age_breaks)) Inf else age_breaks[i]
       la <- if(i == 1) testing_debut_age else age_breaks[i-1]
       sub <- !is.na(age) & age < ua & age >= la
@@ -382,16 +381,23 @@ testing_incidence <- function(report_pos, hiv,
       }
       # The HIV-negative-biomarker warning was already emitted once above
       # for the full data; the per-stratum fits would repeat it k times.
+      # uniform_missreport is intentionally not forwarded: when it is TRUE
+      # the pooled ptruth/ptreated were computed above and are passed
+      # explicitly, so each sub-fit takes the supplied-values path.
       ti <- withCallingHandlers(
-        testing_incidence(report_pos[sub], hiv[sub],
-                                    ever_test[sub], last_test[sub], last_upper[sub],
-                                    biomarker_art[sub], low_viral[sub],
-                                    age[sub], testing_debut_age,
-                                    weights[sub],
-                                    distribution, test_pop,
-                                    ptruth=ptruth, ptreated=ptreated,
-                                    aids_dist,
-                                    age_breaks=NULL),
+        testing_incidence(report_pos = report_pos[sub], hiv = hiv[sub],
+                          ever_test = ever_test[sub],
+                          last_test = last_test[sub],
+                          last_upper = last_upper[sub],
+                          biomarker_art = biomarker_art[sub],
+                          low_viral = low_viral[sub],
+                          age = age[sub],
+                          testing_debut_age = testing_debut_age,
+                          weights = weights[sub],
+                          distribution = distribution, test_pop = test_pop,
+                          ptruth = ptruth, ptreated = ptreated,
+                          aids_dist = aids_dist,
+                          age_breaks = NULL),
         thi_neg_treated = function(w) invokeRestart("muffleWarning"))
       sub_estimates[[i]] <- ti
     }
@@ -408,10 +414,8 @@ testing_incidence <- function(report_pos, hiv,
     frame_max <- ceiling(max(age, na.rm = TRUE) * 12)
     Q <- matrix(0,nrow=k,ncol=k)
 
-    for(i in 1:k){
+    for(i in seq_len(k)){
       for(j in i:k){
-        if(length(sub_estimates[[i]]) == 1)
-          next
         tid <- attr(sub_estimates[[i]], "survival_distribution")$survival
         cumtid <- c(0, cumsum(tid))
         gsel <- !is.na(age) & (age < upper[i] / 12) & (age >= lower[i] / 12)
@@ -420,15 +424,14 @@ testing_incidence <- function(report_pos, hiv,
         Q[j,i] <- weighted.mean(int, weights[gsel])
       }
     }
-    #B <- sweep(Q, 1, (1 - ph) * mu, "*")
-    c <- pu * ph * mu
+    cvec <- pu * ph * mu
     # Incidence rates are constrained to be non-negative: the system
     # c = (Q/12) y is solved by non-negative least squares (D10,
     # FIX_PLAN.md). When the unconstrained solution is already positive,
     # this equals the exact triangular solve; when a group would go
     # negative it is clamped to the zero boundary and the remaining stock
     # is redistributed by least squares.
-    yfit <- nnls(Q / 12, c)
+    yfit <- nnls(Q / 12, cvec)
     incidence <- yfit$x / ((1-ph)*mu)
     if(any(yfit$x == 0)){
       ulab <- upper / 12
@@ -452,7 +455,7 @@ testing_incidence <- function(report_pos, hiv,
     pooled_trans <- pooled_inc * (1 - pooled_phiv) / pooled_phiv
     result <- rbind(result, c(pooled_inc, pooled_trans, rep(NA, ncol(result) - 2)))
     attr(result, "Q") <- Q
-    attr(result, "c") <- c
+    attr(result, "c") <- cvec
     attr(result, "lower") <- lower
     attr(result, "upper") <- upper
     attr(result, "survival_distribution") <- lapply(sub_estimates,
@@ -467,7 +470,7 @@ testing_incidence <- function(report_pos, hiv,
   if(!is.null(subset)){
     subset[is.na(subset)] <- FALSE
     if(uniform_missreport){
-      # Adjust for missreporting of HIV status over total population
+      # Adjust for misreporting of HIV status over the total population
       if(any(treated)){
         hp <- hiv & !is.na(hiv)
         tlie <- wtd.table(treated[hp], !report_pos[hp], weights = weights[hp])
@@ -494,7 +497,7 @@ testing_incidence <- function(report_pos, hiv,
     treated <- treated[subset]
   }
 
-  # Adjust for missreporting of HIV status. The misreporting table is
+  # Adjust for misreporting of HIV status. The misreporting table is
   # defined among HIV-positives (FIX_PLAN.md D1).
   if(any(treated)){
     hp <- hiv & !is.na(hiv)
@@ -523,12 +526,10 @@ testing_incidence <- function(report_pos, hiv,
     time_at_risk <- rep(MAX_YEARS*12, length(last_test))
   }
 
-  ptester <- as.vector(prop.table(wtd.table(ever_test[!hiv],weights=weights[!hiv]))[2])
-
   tab <- wtd.table(!report_pos, hiv, weights=weights)
   psay_undiag <- tab[2,2] / sum(tab[,2])
 
-  # proportion that say undiagnosed and arn't observed to be treated
+  # proportion that say undiagnosed and are not observed to be treated
   tab <- wtd.table(!report_pos & !treated, hiv, weights=weights)
   ppos_undiag <- tab[2,2] / sum(tab[,2])
 
@@ -560,8 +561,6 @@ testing_incidence <- function(report_pos, hiv,
   tid <- sum(surv_dist$survival)
   ptester <- surv_dist$tau
 
-
-  #pundiag <- (ppos_undiag - pmiss_class) / (1 - pmiss_class)
   pundiag <- 1 - (1 - ppos_undiag) / (ptruth + ptreated * ( 1 - ptruth))
   # Calculate incidence
   tid <- tid / 12
@@ -619,6 +618,10 @@ bootstrap_incidence <- function(incidence,
                                 combined_weights=TRUE,
                                 show_progress=TRUE, ...){
   type <- match.arg(type)
+  if(is.null(rep_weights) &&
+     (!is.numeric(nrep) || length(nrep) != 1 || !is.finite(nrep) ||
+      nrep < 2 || nrep != round(nrep)))
+    stop("nrep must be a whole number of at least 2")
 
   params <- attr(incidence, "params")
   testing_debut_age <- params$testing_debut_age
@@ -676,7 +679,7 @@ bootstrap_incidence <- function(incidence,
 
   errors <- list()
   estimates <- array(NA, dim=c(nr, nc, nrep))
-  for(i in 1:nrep){
+  for(i in seq_len(nrep)){
     if(is.function(show_progress))
       show_progress(i)
     else if(show_progress)
@@ -698,8 +701,8 @@ bootstrap_incidence <- function(incidence,
              " successful replicates. Inspect $errors on the result."),
       class = c("thi_boot_failures", "thi_condition")))
   vars <- matrix(NA,nrow=nr,ncol=nc)
-  for(i in 1:nr){
-    for(j in 1:nc){
+  for(i in seq_len(nr)){
+    for(j in seq_len(nc)){
       if(!all(is.na(estimates[i,j,])))
         vars[i,j] <- var(estimates[i,j,], na.rm=TRUE)
     }
@@ -755,7 +758,7 @@ bootstrap_incidence <- function(incidence,
 
   errors <- list()
   estimates <- array(NA, dim=c(nr, nc, nrep))
-  for(i in 1:nrep){
+  for(i in seq_len(nrep)){
     if(is.function(show_progress))
       show_progress(i)
     else if(show_progress)
@@ -775,8 +778,8 @@ bootstrap_incidence <- function(incidence,
              " successful replicates. Inspect $errors on the result."),
       class = c("thi_boot_failures", "thi_condition")))
   vars <- matrix(NA,nrow=nr,ncol=nc)
-  for(i in 1:nr){
-    for(j in 1:nc){
+  for(i in seq_len(nr)){
+    for(j in seq_len(nc)){
       if(!all(is.na(estimates[i,j,])))
         vars[i,j] <- svrVar(estimates[i,j,], scale, rscales, mse=mse,coef=values[i,j])
     }
@@ -800,6 +803,7 @@ print.inc_boot_est <- function(x, ...){
     cat(x[["n_success"]], "of", x[["nrep"]], "bootstrap replicates succeeded.\n")
   res <- summary(x,...)
   print(res)
+  invisible(x)
 }
 
 #' summary of incidence bootstrap

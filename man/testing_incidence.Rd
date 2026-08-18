@@ -2,7 +2,7 @@
 % Please edit documentation in R/incidence.R
 \name{testing_incidence}
 \alias{testing_incidence}
-\title{Incindence from testing history}
+\title{Incidence from testing history}
 \usage{
 testing_incidence(
   report_pos,
@@ -30,7 +30,7 @@ testing_incidence(
 
 \item{hiv}{A logical vector indicating hiv status}
 
-\item{ever_test}{A logical vector indicating whether the subject had eer had an hiv test.}
+\item{ever_test}{A logical vector indicating whether the subject had ever had an hiv test.}
 
 \item{last_test}{A numeric vector indicating the time since last hiv test in months. If testing times are binned into buckets, this is the lower bound of the months since last hiv test.}
 
@@ -54,38 +54,38 @@ records are ignored when estimating misreporting, with a warning. NA if test not
 \item{distribution}{Either "empirical", or "weibull." This controls the family of distribution used to
 model time since last test. "empirical" may not be used with binned testing times.}
 
-\item{test_pop}{If "negative', the time since last negative is calculated amoung the HIV- population, otherwise it is calculated of those who report being undiagnosed.}
+\item{test_pop}{If "negative", the time since last test is calculated among the HIV- population, otherwise it is calculated among those who report being undiagnosed.}
 
 \item{ptruth}{The proportion of the diagnosed hiv positive population that would report being hiv positive.
 If NULL, this is estimated using biomarker_art and low_viral.}
 
-\item{ptreated}{The proportion of hiv positive individuals with postive biomarker_art or low_viral.}
+\item{ptreated}{The proportion of hiv positive individuals with positive biomarker_art or low_viral.
+If NULL, this is estimated from the data.}
 
 \item{aids_dist}{The distribution function of time from infection to aids in months.}
 
-\item{age_breaks}{age stratification break points.
-If NULL, this is estimated from the data.}
+\item{age_breaks}{age stratification break points.}
 
 \item{subset}{An optional vector specifying a subset of observations on which to perform the analysis. If uniform_missreport is TRUE, ptruth and ptreated are calculated over the full data.}
 
-\item{uniform_missreport}{If true, the rate of missreporting of undiagnosed status is conisuered uniform over the age strata.}
+\item{uniform_missreport}{If true, the rate of misreporting of undiagnosed status is considered uniform over the age strata.}
 }
 \value{
 A data.frame of class test_inc with elements:
 'incidence': the estimated incidence.
 'transmission rate': the estimated transmission rate.
-'pundiag': The estimated proportion of positive cases that are undiagnosed after removing treated cases and adjusting for miss-reporting.
+'pundiag': The estimated proportion of positive cases that are undiagnosed after removing treated cases and adjusting for misreporting.
 'psay_undiag': The proportion of positive cases that report being undiagnosed.
 'pmiss_class': the proportion whose diagnosis status is incorrectly reported by the individual and are observed as treated due to viral load or art biomarkers.
 'phiv': The proportion with a positive diagnosis.
-'ptester': The proportion who have ever been tested.
-'mean_time_since_last_test': the mean tie since last test in years.
+'ptester': The model-based estimate of the proportion of the population that engages in testing.
+'mean_time_since_last_test': the mean time since last test in years.
 'tid': mean time between infection and diagnosis in years.
 'ptruth' the proportion of positive individuals that correctly report their status.
-'ptreated': the proportion of positive indivudals who are identified as treated by viral load or biomarker.
+'ptreated': the proportion of positive individuals who are identified as treated by viral load or biomarker.
 }
 \description{
-Incindence from testing history
+Incidence from testing history
 }
 \details{
 When time since last test is grouped into bins, last_upper should always be greater than last_test,
