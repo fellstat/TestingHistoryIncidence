@@ -2,6 +2,7 @@ library(testthat)
 context("Incidence")
 
 test_that(".fit_dist_weibull", {
+  set.seed(1)
   ss <- 50000
   last_test <- rweibull(ss, 1, 5) * 12
   mlt <- mean(last_test)
@@ -20,12 +21,12 @@ test_that(".fit_dist_weibull", {
   fit$tau
   expect_true(abs(fit_mean - mlt) < 2)
   expect_true(abs(fit$tau - .8) < .02)
-  expect_equal(1, 1)
 })
 
 
 
 test_that(".fit_dist_empirical", {
+  set.seed(2)
   ss <- 50000
   last_test <- rweibull(ss, 1, 5) * 12
   mlt <- mean(last_test)

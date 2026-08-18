@@ -355,6 +355,13 @@ testing_incidence <- function(report_pos, hiv,
     pu <- sapply(sub_estimates, function(x) x$pundiag)
     lower <- lower * 12
     upper <- pmin(MAX_YEARS, upper) * 12
+    # Undiagnosed person-time is observable only while a person remains
+    # inside the survey frame, so the expected-person-time integrals are
+    # capped at the frame's maximum age (D9, FIX_PLAN.md). The cap applies
+    # to the integration limit only: `upper` also defines group membership
+    # for asub below, and a member whose floored age-month equals the cap
+    # must contribute exactly 0 (the pmax guard), not index cumtid[0].
+    frame_max <- ceiling(max(age, na.rm = TRUE) * 12)
     Q <- matrix(0,nrow=k,ncol=k)
 
     for(i in 1:k){
@@ -364,7 +371,7 @@ testing_incidence <- function(report_pos, hiv,
         tid <- attr(sub_estimates[[i]], "survival_distribution")$survival
         cumtid <- c(0, cumsum(tid))
         asub <- floor(age[!is.na(age) & (age < upper[i] / 12) & (age >= lower[i] / 12)] * 12)
-        int <- cumtid[upper[j] - asub] - cumtid[pmax(1, lower[j] - asub)]
+        int <- cumtid[pmax(pmin(upper[j], frame_max) - asub, 1)] - cumtid[pmax(1, lower[j] - asub)]
         Q[j,i] <- mean(int)
       }
     }
