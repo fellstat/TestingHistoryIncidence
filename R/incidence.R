@@ -78,6 +78,12 @@ MAX_YEARS <- 200
                lower=c(0,0,0) + .0000000001,
                upper=c(Inf, Inf, 1 - .0000000001),
                method="L-BFGS-B")
+  if(opt$convergence != 0)
+    warning(warningCondition(
+      paste0("Weibull fit did not converge (optim code ", opt$convergence,
+             if(!is.null(opt$message) && nzchar(opt$message))
+               paste0(": ", opt$message) else "", ")."),
+      class = c("thi_nonconvergence", "thi_condition")))
   times <- seq(from=0,to=MAX_YEARS*12, by=1)
   test_surv_cond <- 1 - pweibull(times, scale=opt$par[1],shape=opt$par[2])
   tau <- opt$par[3]
@@ -97,7 +103,7 @@ MAX_YEARS <- 200
   if(is.null(msg)){
     msg <- paste(deparse(substitute(...)),"is not true.")
   }
-  tr <- try(stopifnot(...))
+  tr <- try(stopifnot(...), silent=TRUE)
   if(inherits(tr, "try-error"))
     stop(msg)
 
@@ -179,8 +185,13 @@ MAX_YEARS <- 200
 #' Incindence from testing history
 #'
 #' @param report_pos A logical vector indicating whether each subject reported a positive hiv status
-#' @param biomarker_art A logical vector indicating whether ART antibodies are present. NA if test not done.
-#' @param low_viral A logical vector indicating whether viral load is <=1000
+#' @param biomarker_art A logical vector indicating whether ART biomarkers are present.
+#' This should only be TRUE for HIV positive subjects; values set on HIV negative
+#' records are ignored when estimating misreporting, with a warning. NA if test not done.
+#' @param low_viral A logical vector indicating whether an HIV positive subject has
+#' viral load <=1000. This should only be TRUE for HIV positive subjects (an
+#' uninfected person trivially has a low viral load); values set on HIV negative
+#' records are ignored when estimating misreporting, with a warning. NA if test not done.
 #' @param hiv A logical vector indicating hiv status
 #' @param ever_test A logical vector indicating whether the subject had eer had an hiv test.
 #' @param last_test A numeric vector indicating the time since last hiv test in months. If testing times are binned into buckets, this is the lower bound of the months since last hiv test.
@@ -301,12 +312,24 @@ testing_incidence <- function(report_pos, hiv,
                  subset=subset,
                  uniform_missreport=uniform_missreport)
 
-  treated <- low_viral | biomarker_art
+  # The misreporting model defines treatment biomarkers among HIV-positives
+  # (FIX_PLAN.md D1): an uninfected person trivially has low viral load, so
+  # biomarker flags on HIV-negative records carry no information about
+  # misreporting and are ignored, with a warning.
+  neg_treated <- sum((low_viral | biomarker_art) & !hiv, na.rm = TRUE)
+  if(neg_treated > 0)
+    warning(warningCondition(
+      paste0(neg_treated, " HIV-negative records have low_viral or ",
+             "biomarker_art set; they are ignored when estimating ptruth ",
+             "and ptreated."),
+      class = c("thi_neg_treated", "thi_condition")))
+  treated <- (low_viral | biomarker_art) & hiv
   treated[is.na(treated)] <- FALSE
 
   if(!is.null(age_breaks)){
     if(any(treated)){
-      tlie <- wtd.table(treated, !report_pos, weights = weights)
+      hp <- hiv & !is.na(hiv)
+      tlie <- wtd.table(treated[hp], !report_pos[hp], weights = weights[hp])
       if(is.null(ptruth) & uniform_missreport)
         ptruth <- tlie[2,1] / sum(tlie[2,])
       if(is.null(ptreated) & uniform_missreport)
@@ -330,6 +353,12 @@ testing_incidence <- function(report_pos, hiv,
       weights <- weights[subset]
     }
     age_breaks <- sort(age_breaks)
+    na_age <- sum(is.na(age))
+    if(na_age > 0)
+      warning(warningCondition(
+        paste0(na_age, " records with missing age are excluded from the ",
+               "age-stratified estimation."),
+        class = c("thi_missing_age", "thi_condition")))
     sub_estimates <- list()
     lower <- c()
     upper <- c()
@@ -345,7 +374,10 @@ testing_incidence <- function(report_pos, hiv,
       if(sum(sub) == 0){
         stop("No observations in age group")
       }
-      ti <- testing_incidence(report_pos[sub], hiv[sub],
+      # The HIV-negative-biomarker warning was already emitted once above
+      # for the full data; the per-stratum fits would repeat it k times.
+      ti <- withCallingHandlers(
+        testing_incidence(report_pos[sub], hiv[sub],
                                     ever_test[sub], last_test[sub], last_upper[sub],
                                     biomarker_art[sub], low_viral[sub],
                                     age[sub], testing_debut_age,
@@ -353,7 +385,8 @@ testing_incidence <- function(report_pos, hiv,
                                     distribution, test_pop,
                                     ptruth=ptruth, ptreated=ptreated,
                                     aids_dist,
-                                    age_breaks=NULL)
+                                    age_breaks=NULL),
+        thi_neg_treated = function(w) invokeRestart("muffleWarning"))
       sub_estimates[[i]] <- ti
     }
     ph <- sapply(sub_estimates, function(x) x$phiv)
@@ -375,9 +408,10 @@ testing_incidence <- function(report_pos, hiv,
           next
         tid <- attr(sub_estimates[[i]], "survival_distribution")$survival
         cumtid <- c(0, cumsum(tid))
-        asub <- floor(age[!is.na(age) & (age < upper[i] / 12) & (age >= lower[i] / 12)] * 12)
+        gsel <- !is.na(age) & (age < upper[i] / 12) & (age >= lower[i] / 12)
+        asub <- floor(age[gsel] * 12)
         int <- cumtid[pmax(pmin(upper[j], frame_max) - asub, 1)] - cumtid[pmax(1, lower[j] - asub)]
-        Q[j,i] <- mean(int)
+        Q[j,i] <- weighted.mean(int, weights[gsel])
       }
     }
     #B <- sweep(Q, 1, (1 - ph) * mu, "*")
@@ -409,7 +443,8 @@ testing_incidence <- function(report_pos, hiv,
     if(uniform_missreport){
       # Adjust for missreporting of HIV status over total population
       if(any(treated)){
-        tlie <- wtd.table(treated, !report_pos, weights = weights)
+        hp <- hiv & !is.na(hiv)
+        tlie <- wtd.table(treated[hp], !report_pos[hp], weights = weights[hp])
         if(is.null(ptruth) & uniform_missreport)
           ptruth <- tlie[2,1] / sum(tlie[2,])
         if(is.null(ptreated) & uniform_missreport)
@@ -433,9 +468,11 @@ testing_incidence <- function(report_pos, hiv,
     treated <- treated[subset]
   }
 
-  # Adjust for missreporting of HIV status
+  # Adjust for missreporting of HIV status. The misreporting table is
+  # defined among HIV-positives (FIX_PLAN.md D1).
   if(any(treated)){
-    tlie <- wtd.table(treated, !report_pos, weights = weights)
+    hp <- hiv & !is.na(hiv)
+    tlie <- wtd.table(treated[hp], !report_pos[hp], weights = weights[hp])
     if(is.null(ptruth))
       ptruth <- tlie[2,1] / sum(tlie[2,])
     if(is.null(ptreated))
@@ -450,10 +487,15 @@ testing_incidence <- function(report_pos, hiv,
 
   if(!is.null(age)){
     time_at_risk <- (age - testing_debut_age) * 12
+    na_age <- sum(is.na(age))
+    if(na_age > 0)
+      warning(warningCondition(
+        paste0(na_age, " records with missing age are dropped from the ",
+               "testing-history fit."),
+        class = c("thi_missing_age", "thi_condition")))
   }else{
     time_at_risk <- rep(MAX_YEARS*12, length(last_test))
   }
-  time_at_risk[is.na(time_at_risk)] <- MAX_YEARS*12
 
   ptester <- as.vector(prop.table(wtd.table(ever_test[!hiv],weights=weights[!hiv]))[2])
 
@@ -471,6 +513,9 @@ testing_incidence <- function(report_pos, hiv,
     ln_sub <- !hiv & !is.na(hiv)
   else
     ln_sub <- !report_pos & !is.na(report_pos) & hiv & !is.na(hiv) & !treated
+  # Records with missing age (missing time at risk) are dropped from the
+  # fit rather than imputed (FIX_PLAN.md D4).
+  ln_sub <- ln_sub & !is.na(time_at_risk)
   if(distribution == "empirical"){
     if(!all(na.omit(last_test == last_upper))){
       stop("The empirical distribution can only be used for non-binned testing times.")
@@ -481,6 +526,10 @@ testing_incidence <- function(report_pos, hiv,
     surv_dist <- .fit_dist_weibull(last_test[ln_sub], last_upper[ln_sub], ever_test[ln_sub],
                                      weights[ln_sub], time_at_risk[ln_sub], aids_dist)
   }
+  # E[TSLT] and E[TID] as plain sums of S(t) over the integer-month grid:
+  # exact under the discrete-month convention E[T] = sum_{t>=0} P(T > t).
+  # Ruled 2026-08-18 (FIX_PLAN.md D2): keep this convention; do not replace
+  # with the trapezoid rule.
   m2 <- sum(surv_dist$test_surv_cond)
   tid <- sum(surv_dist$survival)
   ptester <- surv_dist$tau
@@ -563,6 +612,10 @@ bootstrap_incidence <- function(incidence,
   fun <- function(data, weights=NULL){
     if(!is.null(weights))
       data$weights <- weights
+    # The package's data-convention and convergence warnings were already
+    # emitted by the fit being bootstrapped; repeating them for every
+    # replicate is noise (author ruling 2026-08-18, FIX_PLAN.md item 3.5).
+    withCallingHandlers(
     with(data, testing_incidence(report_pos=report_pos, biomarker_art=biomarker_art,
                                  low_viral=low_viral, hiv=hiv, ever_test=ever_test,
                                  last_test=last_test, last_upper=last_upper, weights=weights,
@@ -571,7 +624,8 @@ bootstrap_incidence <- function(incidence,
                                  aids_dist=aids_dist,
                                  age_breaks=age_breaks,
                                  subset=subset,
-                                 test_pop=test_pop, uniform_missreport = uniform_missreport))
+                                 test_pop=test_pop, uniform_missreport = uniform_missreport)),
+    thi_condition = function(w) invokeRestart("muffleWarning"))
   }
   if(is.null(rep_weights)){
     result <- .srs_bootstrap(dat, fun, nrep=nrep, show_progress=show_progress)
@@ -603,7 +657,7 @@ bootstrap_incidence <- function(incidence,
       cat(".")
     samp <- sample.int(n, n, replace=TRUE)
     boot <- lapply(dat, function(x) x[samp])
-    val <- try(as.matrix(fun(boot)))
+    val <- try(as.matrix(fun(boot)), silent=TRUE)
     if(!inherits(val, "try-error"))
       estimates[,,i] <- val
     else
@@ -611,6 +665,12 @@ bootstrap_incidence <- function(incidence,
   }
   if(!is.function(show_progress) && show_progress)
     cat("\n")
+  if(length(errors) > 0)
+    warning(warningCondition(
+      paste0(length(errors), " of ", nrep, " bootstrap replicates failed; ",
+             "variance estimates use the ", nrep - length(errors),
+             " successful replicates. Inspect $errors on the result."),
+      class = c("thi_boot_failures", "thi_condition")))
   vars <- matrix(NA,nrow=nr,ncol=nc)
   for(i in 1:nr){
     for(j in 1:nc){
@@ -622,6 +682,7 @@ bootstrap_incidence <- function(incidence,
              var = vars,
              replicates=estimates,
              nrep=nrep,
+             n_success=nrep - length(errors),
              errors=errors)
   class(bb) <- c("inc_boot_est","list")
   bb
@@ -673,7 +734,7 @@ bootstrap_incidence <- function(incidence,
       show_progress(i)
     else if(show_progress)
       cat(".")
-    val <- try(as.matrix(fun(dat, rep_weights[,i])))
+    val <- try(as.matrix(fun(dat, rep_weights[,i])), silent=TRUE)
     if(!inherits(val, "try-error"))
       estimates[,,i] <- val
     else
@@ -681,6 +742,12 @@ bootstrap_incidence <- function(incidence,
   }
   if(!is.function(show_progress) && show_progress)
     cat("\n")
+  if(length(errors) > 0)
+    warning(warningCondition(
+      paste0(length(errors), " of ", nrep, " replicate-weight fits failed; ",
+             "variance estimates use the ", nrep - length(errors),
+             " successful replicates. Inspect $errors on the result."),
+      class = c("thi_boot_failures", "thi_condition")))
   vars <- matrix(NA,nrow=nr,ncol=nc)
   for(i in 1:nr){
     for(j in 1:nc){
@@ -692,6 +759,7 @@ bootstrap_incidence <- function(incidence,
              var = vars,
              replicates=estimates,
              nrep=nrep,
+             n_success=nrep - length(errors),
              errors=errors)
   class(bb) <- c("inc_boot_est","list")
   bb
@@ -702,6 +770,8 @@ bootstrap_incidence <- function(incidence,
 #' @param ... additional parameters for summary.inc_boot_est
 #' @export
 print.inc_boot_est <- function(x, ...){
+  if(!is.null(x[["n_success"]]))
+    cat(x[["n_success"]], "of", x[["nrep"]], "bootstrap replicates succeeded.\n")
   res <- summary(x,...)
   print(res)
 }
@@ -712,6 +782,12 @@ print.inc_boot_est <- function(x, ...){
 #' @param ... additional parameters for print.data.frame
 #' @export
 summary.inc_boot_est <- function(object, conf_level=.95, ...){
+  if(!is.null(object[["n_success"]]) && object[["n_success"]] < object[["nrep"]])
+    warning(warningCondition(
+      paste0("Only ", object[["n_success"]], " of ", object[["nrep"]],
+             " bootstrap replicates succeeded; standard errors and ",
+             "intervals use the successful replicates only."),
+      class = c("thi_boot_failures", "thi_condition")))
   cival <- qnorm(1 - (1 - conf_level) / 2)
 
   val <- object$value[,1]

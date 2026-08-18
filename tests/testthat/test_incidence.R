@@ -54,15 +54,29 @@ test_that("testing_incidence", {
   inc <- with(tstdat, testing_incidence(report_pos=report_pos, hiv=hiv,
                                         ever_test=ever_test, last_test=last_test, biomarker_art=biomarker_art,
                                         low_viral=low_viral))
+  # Exact pin, re-derived 2026-08-18 on the regenerated tstdat
+  # (data-raw/tstdat.R) after FIX_PLAN.md Phases 2-3.
   expect_equivalent(as.matrix(inc),
-                    structure(c(0.00575807622336409, 0.0508601757271186, 0.291371713560825,
-                                0.396263520157325, 0.0897422142330957, 0.1017, 0.707334433262165,
-                                4.4364845698551, 5.72887744478369, 0.850271528316524, 0.400633605458755,
+                    structure(c(0.0062855561936557, 0.0574624782247528, 0.217430480916088,
+                                0.35598377281947, 0.107065961017168, 0.0986000000000098, 0.718880787458724,
+                                1.21866274241282, 3.78386884160569, 0.822950819672131, 0.39527559055118,
                                 10000), .Dim = c(1L, 12L), .Dimnames = list("estimate", c("incidence",
                                                                                           "transmission", "pundiag", "psay_undiag", "pmiss_class", "phiv",
                                                                                           "ptester", "mean_time_since_last_test", "tid", "ptruth", "ptreated",
                                                                                           "n")))
   )
+
+  # Truth anchors: tstdat carries its generating parameters (attr "truth")
+  # and per-record ground truth (undiag). Tolerances reflect one draw at
+  # n = 10000 (measured deviations 2026-08-18: pundiag -0.0007 vs realized,
+  # incidence +4.8%, ptruth -0.027, ptreated -0.005, ptester +0.009).
+  tr <- attr(tstdat, "truth")
+  expect_lt(abs(inc$pundiag - mean(tstdat$undiag[tstdat$hiv])), 0.02)
+  expect_lt(abs(inc$incidence / tr$incidence - 1), 0.20)
+  expect_lt(abs(inc$phiv - mean(tstdat$hiv)), 1e-8)
+  expect_lt(abs(inc$ptruth - tr$ptruth), 0.06)
+  expect_lt(abs(inc$ptreated - tr$ptreated), 0.05)
+  expect_lt(abs(inc$ptester - tr$tau), 0.03)
 
   bi <- bootstrap_incidence(inc,nrep=3, show_progress = FALSE)
   expect_equal(summary(bi)[1,1],inc[1,1])

@@ -1,10 +1,12 @@
 library(testthat)
-context("Regression tests for FIX_PLAN Phase 2")
+context("Regression tests for FIX_PLAN Phases 2-3")
 
-# Each test here pins the INVARIANT a Phase 2 fix restored, on the exact
-# scenario that used to violate it (CODE_REVIEW.md C-1, C-2, H-1, H-3).
-# Unlike the characterization pins, these assert relationships, not values,
-# so they must hold through every later phase.
+# Each test here pins the INVARIANT a fix restored, on the exact scenario
+# that used to violate it (CODE_REVIEW.md C-1, C-2, C-3, H-1, H-2, H-3,
+# H-7, H-9). Unlike the characterization pins, these assert relationships,
+# not values, so they must hold through every later phase. H-6 (Weibull
+# non-convergence warning) has no test: no deterministic trigger was found
+# without exposing optim controls in the API.
 
 test_that("C-1: bootstrap value equals the point estimate it was built from", {
   data(tstdat)
@@ -55,6 +57,71 @@ test_that("H-3: empirical survival curves start at exactly 1", {
   sd <- attr(inc, "survival_distribution")
   expect_equal(sd$test_surv_cond[1], 1)
   expect_equal(sd$survival[1], 1)
+})
+
+test_that("C-3: biomarker flags on HIV-negative records are ignored, with a warning", {
+  data(tstdat)
+  base <- with(tstdat, testing_incidence(report_pos, hiv, ever_test, last_test,
+                 biomarker_art = biomarker_art, low_viral = low_viral))
+  # Flag 500 HIV-negative records as low_viral: estimates must not move,
+  # and the warning must state the count.
+  lv <- tstdat$low_viral
+  lv[which(!tstdat$hiv)[1:500]] <- TRUE
+  expect_warning(
+    flagged <- with(tstdat, testing_incidence(report_pos, hiv, ever_test,
+                      last_test, biomarker_art = biomarker_art, low_viral = lv)),
+    "500 HIV-negative records")
+  expect_equal(as.matrix(flagged), as.matrix(base))
+})
+
+test_that("C-3/H-6 warnings are muffled inside the bootstrap", {
+  data(tstdat)
+  lv <- tstdat$low_viral
+  lv[which(!tstdat$hiv)[1:500]] <- TRUE
+  suppressWarnings(
+    inc <- with(tstdat, testing_incidence(report_pos, hiv, ever_test,
+                  last_test, biomarker_art = biomarker_art, low_viral = lv)))
+  set.seed(3)
+  expect_warning(bootstrap_incidence(inc, nrep = 2, show_progress = FALSE),
+                 regexp = NA)
+})
+
+test_that("H-9: missing ages leave prevalence quantities untouched", {
+  data(tstdat)
+  age <- rep(15:64, 200)
+  age[1:1000] <- NA
+  expect_warning(
+    withage <- with(tstdat, testing_incidence(report_pos, hiv, ever_test,
+                      last_test, biomarker_art = biomarker_art,
+                      low_viral = low_viral, age = age, testing_debut_age = 13)),
+    "1000 records with missing age")
+  noage <- with(tstdat, testing_incidence(report_pos, hiv, ever_test,
+                  last_test, biomarker_art = biomarker_art,
+                  low_viral = low_viral))
+  # Dropping records from the testing-history fit must not change the
+  # prevalence-side quantities, which use all records.
+  expect_equal(withage$phiv, noage$phiv)
+  expect_equal(withage$pundiag, noage$pundiag)
+  expect_equal(withage$ptruth, noage$ptruth)
+})
+
+test_that("H-7: failed replicates are counted, warned about, and reported", {
+  data(tstdat)
+  w <- rep(c(1, 2), 5000)
+  inc <- with(tstdat, testing_incidence(report_pos, hiv, ever_test, last_test,
+                biomarker_art = biomarker_art, low_viral = low_viral,
+                weights = w))
+  set.seed(99)
+  rw <- as.data.frame(matrix(rexp(nrow(tstdat) * 4), ncol = 4) * w)
+  rw[[3]] <- 0   # an all-zero replicate weight column makes that fit error
+  expect_warning(
+    bi <- bootstrap_incidence(inc, rep_weights = rw, type = "bootstrap",
+                              show_progress = FALSE),
+    "1 of 4 replicate-weight fits failed")
+  expect_equal(bi$n_success, 3)
+  expect_equal(length(bi$errors), 1)
+  expect_warning(summary(bi), "3 of 4")
+  expect_output(suppressWarnings(print(bi)), "3 of 4 bootstrap replicates succeeded")
 })
 
 test_that("H-1: the estimator runs once per bootstrap replicate, not twice", {
