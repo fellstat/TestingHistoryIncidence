@@ -10,8 +10,11 @@ MAX_YEARS <- 200
   tm[!event & !is.na(event)] <- time_at_risk[!event & !is.na(event)]
   tdist <- survival::survfit(survival::Surv(tm, event) ~ 1, weights=weights)
   times <- seq(from=0,to=MAX_YEARS*12, by=1)
-  inds <- findInterval(times, tdist$time, all.inside = TRUE)
-  test_surv <- tdist$surv[inds]
+  # S(t) evaluated as a right-continuous step function with S(0) = 1:
+  # times before the first observed event take survival 1, times at or
+  # beyond the last take the final Kaplan-Meier value.
+  inds <- findInterval(times, tdist$time)
+  test_surv <- c(1, tdist$surv)[inds + 1]
   test_surv_cond <- (test_surv - min(test_surv)) / (1-min(test_surv))
 
   # Calculate tau=P(TESTER) Taking into account censoring
@@ -309,8 +312,10 @@ testing_incidence <- function(report_pos, hiv,
       if(is.null(ptreated) & uniform_missreport)
         ptreated <- tlie[2,1] / sum(tlie[,1])
     }else{
-      ptruth <- 1
-      ptreated <- 0
+      if(is.null(ptruth))
+        ptruth <- 1
+      if(is.null(ptreated))
+        ptreated <- 0
     }
     if(!is.null(subset)){
       subset[is.na(subset)] <- FALSE
@@ -410,8 +415,10 @@ testing_incidence <- function(report_pos, hiv,
         if(is.null(ptreated) & uniform_missreport)
           ptreated <- tlie[2,1] / sum(tlie[,1])
       }else{
-        ptruth <- 1
-        ptreated <- 0
+        if(is.null(ptruth))
+          ptruth <- 1
+        if(is.null(ptreated))
+          ptreated <- 0
       }
     }
     report_pos <- report_pos[subset]
@@ -434,8 +441,10 @@ testing_incidence <- function(report_pos, hiv,
     if(is.null(ptreated))
       ptreated <- tlie[2,1] / sum(tlie[,1])
   }else{
-    ptruth <- 1
-    ptreated <- 0
+    if(is.null(ptruth))
+      ptruth <- 1
+    if(is.null(ptreated))
+      ptreated <- 0
   }
   pmiss_class <- 1 - (ptruth + ptreated * ( 1 - ptruth))
 
@@ -558,6 +567,8 @@ bootstrap_incidence <- function(incidence,
                                  low_viral=low_viral, hiv=hiv, ever_test=ever_test,
                                  last_test=last_test, last_upper=last_upper, weights=weights,
                                  age=age, testing_debut_age=testing_debut_age, distribution = distribution,
+                                 ptruth=ptruth, ptreated=ptreated,
+                                 aids_dist=aids_dist,
                                  age_breaks=age_breaks,
                                  subset=subset,
                                  test_pop=test_pop, uniform_missreport = uniform_missreport))
@@ -594,7 +605,7 @@ bootstrap_incidence <- function(incidence,
     boot <- lapply(dat, function(x) x[samp])
     val <- try(as.matrix(fun(boot)))
     if(!inherits(val, "try-error"))
-      estimates[,,i] <- as.matrix(fun(boot))
+      estimates[,,i] <- val
     else
       errors[[length(errors) + 1]] <- val
   }
@@ -629,15 +640,17 @@ bootstrap_incidence <- function(incidence,
                                 type=c("BRR", "Fay", "JK1","JKn","bootstrap","other"),
                                 combined_weights=TRUE,
                                 show_progress=TRUE, ...){
-  values <- as.matrix(fun(dat, weights))
-
   type <- match.arg(type)
   not_miss <- (rowSums(is.na(rep_weights)) + is.na(weights)) < 0.5
   if(sum(not_miss) < 2)
     stop("Too few observations with non-missing rep_weights and weights")
   dat <- lapply(dat,function(x) x[not_miss])#dat[not_miss,]
   weights <- weights[not_miss]
-  rep_weights <- rep_weights[not_miss,]
+  rep_weights <- rep_weights[not_miss, , drop=FALSE]
+
+  # The centring coefficient must come from the same observations as the
+  # replicates, so the point estimate is computed after the filtering above.
+  values <- as.matrix(fun(dat, weights))
 
   nr <- nrow(values)
   nc <- ncol(values)
@@ -662,7 +675,7 @@ bootstrap_incidence <- function(incidence,
       cat(".")
     val <- try(as.matrix(fun(dat, rep_weights[,i])))
     if(!inherits(val, "try-error"))
-      estimates[,,i] <- as.matrix(fun(dat, rep_weights[,i]))
+      estimates[,,i] <- val
     else
       errors[[length(errors) + 1]] <- val
   }

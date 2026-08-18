@@ -9,8 +9,16 @@ context("Characterization pins")
 # lands, update only the pins tagged with that item, and record old/new
 # values in the phase report.
 #
+# Pin encoding note: dput deparses doubles to 15 significant digits, so a
+# recomputed value differs from its re-parsed pin by up to ~1e-15 relative.
+# expect_equivalent's default tolerance absorbs this; bitwise comparisons
+# against pins are meaningless. Verified 2026-08-18 when a 4.4e-15
+# "movement" of P12 during Phase 2 turned out to be exactly this rounding.
+#
 # Pin movement predictions:
-#   P2  moves in Phase 2 (H-3) and Phase 3 (C-3)
+#   P2  moves in Phase 2 (H-3) and Phase 3 (C-3). H-3 applied and re-pinned
+#       2026-08-18: survival now starts at S(0) = 1 (shift was ~1.6e-6 in
+#       incidence on tstdat, whose first KM jump is small); C-3 pending.
 #   P3  moves in Phase 3 (C-3, H-5). Already re-pinned once on 2026-08-18
 #       when the D9 frame cap (Phase 3 item 3.7) was applied early on the
 #       author's instruction: top-bin incidence 0.00320 -> 0.00695, pooled
@@ -23,14 +31,19 @@ context("Characterization pins")
 #   P8  moves in Phase 3 (C-3)
 #   P9  stable through all phases (ptruth/ptreated supplied, so C-3's
 #       restriction of the misreporting table does not touch it)
-#   P10 moves in Phase 2 (C-2): currently pins the clobber of supplied
-#       ptruth/ptreated to 1/0 when no treated cases exist
-#   P11 moves in Phase 2 (C-1): currently pins the bootstrap value
-#       DISAGREEING with the P9 point estimate it was built from
-#   P12 moves in Phase 3 (C-3); must NOT move in Phase 2 (H-1 consumes no
-#       extra RNG, H-2's filter is the identity with complete rep_weights)
-#   P13 moves in Phase 2 (H-2): currently pins the point estimate computed
-#       on unfiltered data (identical to P12's despite 50 unusable rows)
+#   P10 moved in Phase 2 (C-2), re-pinned 2026-08-18: supplied
+#       ptruth/ptreated now survive when no treated cases exist
+#       (incidence 0.00783 -> 0.00651 under supplied 0.75/0.6)
+#   P11 moved in Phase 2 (C-1), re-pinned 2026-08-18: the bootstrap value
+#       now equals the P9 point estimate exactly; ptruth/ptreated/
+#       pmiss_class variance columns are 0 because supplied parameters are
+#       held fixed across replicates
+#   P12 moves in Phase 3 (C-3); verified NOT moved by Phase 2 (H-1 consumes
+#       no extra RNG, H-2's filter is the identity with complete
+#       rep_weights; recomputed values deparse to the identical pin)
+#   P13 moved in Phase 2 (H-2), re-pinned 2026-08-18: the point estimate is
+#       now computed on the filtered data (n = 9950), so it no longer
+#       equals P12's
 #   P14 moves in Phase 3 (H-9, C-3): currently pins missing ages imputed
 #       as 200 years at risk
 
@@ -44,9 +57,9 @@ test_that("P2: empirical distribution path", {
                 biomarker_art = biomarker_art, low_viral = low_viral,
                 distribution = "empirical"))
   expect_equivalent(as.matrix(inc),
-    structure(c(0.00575090094564014, 0.0507967976348866, 0.291371713560818,
+    structure(c(0.00575089164477507, 0.0507967154818178, 0.291371713560818,
     0.396263520157323, 0.0897422142331005, 0.10170000000001, 0.707339106662996,
-    4.43639177421027, 5.73602524425098, 0.850271528316515, 0.400633605458759,
+    4.43640488930837, 5.73603452107275, 0.850271528316515, 0.400633605458759,
     10000), dim = c(1L, 12L), dimnames = list("estimate", est_cols)))
 })
 
@@ -178,13 +191,13 @@ test_that("P10: supplied ptruth/ptreated with no treated cases (pins C-2 clobber
   data(tstdat)
   inc <- with(tstdat, testing_incidence(report_pos, hiv, ever_test, last_test,
                 ptruth = 0.75, ptreated = 0.6))
-  # KNOWN WRONG: supplied values are overwritten to 1/0. Phase 2 (C-2)
-  # changes this pin to honor ptruth = 0.75, ptreated = 0.6.
+  # Fixed by Phase 2 (C-2): supplied ptruth/ptreated survive the
+  # no-treated-cases branch (pmiss_class = 1 - (0.75 + 0.6 * 0.25) = 0.1).
   expect_equivalent(as.matrix(inc),
-    structure(c(0.00783094393481691, 0.0691694880692749, 0.396263520157323,
-    0.396263520157323, 0, 0.10170000000001, 0.707334433262408, 4.43648457249333,
-    5.72887744608513, 1, 0, 10000), dim = c(1L, 12L), dimnames = list(
-    "estimate", est_cols)))
+    structure(c(0.00650527545508776, 0.0574600682527501, 0.329181689063693,
+    0.396263520157323, 0.1, 0.10170000000001, 0.707334433262408,
+    4.43648457249333, 5.72887744608513, 0.75, 0.6, 10000), dim = c(1L,
+    12L), dimnames = list("estimate", est_cols)))
 })
 
 test_that("P11: seeded SRS bootstrap with supplied parameters (pins C-1 mismatch)", {
@@ -195,19 +208,19 @@ test_that("P11: seeded SRS bootstrap with supplied parameters (pins C-1 mismatch
                 ptruth = 0.9, ptreated = 0.3, aids_dist = adist))
   set.seed(42)
   bi <- bootstrap_incidence(inc, nrep = 3, show_progress = FALSE)
-  # KNOWN WRONG: the bootstrap value drops ptruth/ptreated/aids_dist and so
-  # disagrees with the P9 point estimate (0.00678...). Phase 2 (C-1) changes
-  # this pin to match the point estimate.
+  # Fixed by Phase 2 (C-1): ptruth/ptreated/aids_dist are passed through to
+  # every replicate, so the bootstrap value equals the point estimate and
+  # the supplied-parameter columns have zero variance.
+  expect_equivalent(bi$value, as.matrix(inc))
   expect_equivalent(bi$value,
-    structure(c(0.00575807622205651, 0.0508601757155634, 0.291371713560818,
-    0.396263520157323, 0.0897422142331005, 0.10170000000001, 0.707334433262408,
-    4.43648457249333, 5.72887744608513, 0.850271528316515, 0.400633605458759,
-    10000), dim = c(1L, 12L), dimnames = list("estimate", est_cols)))
+    structure(c(0.00678057295236667, 0.0598917274642115, 0.30641460758503,
+    0.396263520157323, 0.07, 0.10170000000001, 0.707334433262408,
+    4.43648457249333, 5.11614242164127, 0.9, 0.3, 10000), dim = c(1L,
+    12L), dimnames = list("estimate", est_cols)))
   expect_equivalent(bi$var,
-    structure(c(4.97371252175658e-08, 2.44415483244918e-06, 8.25684051229362e-05,
-    3.01690693858194e-05, 2.37506960272899e-05, 6.7000000000012e-07,
-    4.05821789331601e-05, 0.00424688175430956, 0.000118908266460165,
-    4.9158285776562e-05, 3.40562859609226e-05, 0), dim = c(1L, 12L)))
+    structure(c(4.38440786878551e-08, 1.70992737527391e-06, 4.72038993413458e-05,
+    3.01690693858194e-05, 0, 6.7000000000012e-07, 4.05821789331601e-05,
+    0.00424688175430956, 5.69561333296746e-05, 0, 0, 0), dim = c(1L, 12L)))
 })
 
 test_that("P12: replicate-weight bootstrap, complete rep_weights", {
@@ -243,14 +256,13 @@ test_that("P13: replicate-weight bootstrap with missing rep_weight rows (pins H-
   rw[1:50, 2] <- NA
   bi <- bootstrap_incidence(inc, rep_weights = rw, type = "bootstrap",
                             show_progress = FALSE)
-  # KNOWN WRONG: the point estimate is computed on the UNFILTERED data
-  # (identical to P12's value despite 50 unusable rows), so svrVar centres
-  # the replicates on a different sample. Phase 2 (H-2) moves this pin.
+  # Fixed by Phase 2 (H-2): the point estimate is computed on the filtered
+  # data (n = 9950), the same observations the replicates use.
   expect_equivalent(bi$value,
-    structure(c(0.00588764617593202, 0.0524829371941805, 0.300382384955852,
-    0.403833443489755, 0.090240449469266, 0.100866666666667, 0.706968342770295,
-    4.41339671697386, 5.72342938514422, 0.849757952973721, 0.399366214349557,
-    10000), dim = c(1L, 12L), dimnames = list("estimate", est_cols)))
+    structure(c(0.00587574682414266, 0.0523550110446018, 0.299600235743962,
+    0.403054448871182, 0.0898766222740173, 0.100904522613065, 0.706898931351604,
+    4.4115650577, 5.72247488380299, 0.850295241403265, 0.399640845645253,
+    9950), dim = c(1L, 12L), dimnames = list("estimate", est_cols)))
   expect_equivalent(bi$var,
     structure(c(9.88667429420353e-08, 7.95992851577362e-06, 0.000281697926927861,
     0.000232044481074525, 1.3626049939893e-05, 6.15547027507212e-07,
