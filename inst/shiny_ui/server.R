@@ -33,7 +33,8 @@ shinyServer(function(input, output, session) {
 
     for(name in c("hiv","biomarker_art","low_viral","ever_test",
                   "report_pos","last_test","last_test_lower",
-                  "last_test_upper","age", "weights","strata"))
+                  "last_test_upper","age", "weights","strata",
+                  "design_strata","design_clusters"))
       updateSelectizeInput(session, name, choices = c("Choose Variable"="",vars))
     updatePickerInput(session, "rep_weights", choices = vars)
     dat
@@ -41,7 +42,7 @@ shinyServer(function(input, output, session) {
 
   get_numeric <- function(name){
     dat <- get_raw_data()
-    if(is.null(dat) || input[[name]] == "")
+    if(is.null(dat) || is.null(input[[name]]) || input[[name]] == "")
       return(NULL)
     v <- suppressWarnings(as.numeric(dat[[input[[name]]]]))
     n_coerced <- sum(is.na(v) & !is.na(dat[[input[[name]]]]))
@@ -55,14 +56,14 @@ shinyServer(function(input, output, session) {
 
   get_categorical <- function(name){
     dat <- get_raw_data()
-    if(is.null(dat) || input[[name]] == "")
+    if(is.null(dat) || is.null(input[[name]]) || input[[name]] == "")
       return(NULL)
     as.factor(dat[[input[[name]]]])
   }
 
   get_logical <- function(name){
     dat <- get_raw_data()
-    if(is.null(dat) || input[[name]] == "")
+    if(is.null(dat) || is.null(input[[name]]) || input[[name]] == "")
       return(NULL)
     variable <- dat[[input[[name]]]]
     if(is.logical(variable))
@@ -150,6 +151,14 @@ shinyServer(function(input, output, session) {
 
   get_strata <-  reactive({
     get_categorical("strata")
+  })
+
+  get_design_strata <- reactive({
+    get_categorical("design_strata")
+  })
+
+  get_design_clusters <- reactive({
+    get_categorical("design_clusters")
   })
 
   # A plain table is enough for a six-row preview; the DataTables widget
@@ -244,6 +253,11 @@ shinyServer(function(input, output, session) {
   observeEvent(incidence(), {
     boot_result(NULL)
   })
+  # Changing the uncertainty inputs invalidates previously computed
+  # intervals without needing to refit the point estimates.
+  observeEvent(list(input$rep_weights, input$design_clusters,
+                    input$design_strata, input$type),
+               boot_result(NULL), ignoreInit = TRUE)
   output$inc_results <- renderTable({
     report_pos <- get_report_pos()
     biomarker_art <- get_biomarker_art()
@@ -374,20 +388,40 @@ shinyServer(function(input, output, session) {
       return(NULL)
     }
     rep_weights <- get_rep_weights()
+    design_strata <- get_design_strata()
+    design_clusters <- get_design_clusters()
+    # Explicit replicate weights take precedence over a design
+    # specification; a design generates bootstrap replicate weights below.
+    use_design <- is.null(rep_weights) &&
+      (!is.null(design_strata) || !is.null(design_clusters))
     if(is.null(rep_weights)){
       nrep <- suppressWarnings(as.numeric(input$nrep))
+      max_rep <- if(use_design) 5000 else 10000
       if(length(nrep) != 1 || is.na(nrep) || nrep != round(nrep) ||
-         nrep < 2 || nrep > 10000){
-        showNotification("# of Bootstraps must be a whole number between 2 and 10000.",
+         nrep < 2 || nrep > max_rep){
+        showNotification(paste0("# of Bootstraps must be a whole number between 2 and ",
+                                max_rep, "."),
                          type = "error")
         return(NULL)
       }
-      if(!is.null(get_weights()))
+      if(use_design){
+        if(is.null(get_weights())){
+          showNotification("A survey design (clusters/strata) was specified without weights. Please map the Weights variable.",
+                           type = "error")
+          return(NULL)
+        }
+        if((!is.null(design_clusters) && anyNA(design_clusters)) ||
+           (!is.null(design_strata) && anyNA(design_strata))){
+          showNotification("Design cluster and strata variables may not contain missing values.",
+                           type = "error")
+          return(NULL)
+        }
+      }else if(!is.null(get_weights()))
         showNotification(
-          paste("Survey weights were supplied without replicate weights:",
-                "the bootstrap resamples individuals as a simple random",
-                "sample, which may misstate the variance for a complex",
-                "survey design."),
+          paste("Survey weights were supplied without replicate weights",
+                "or a survey design: the bootstrap resamples individuals",
+                "as a simple random sample, which may misstate the",
+                "variance for a complex survey design."),
           duration = 15, type = "warning")
     }else{
       nrep <- ncol(rep_weights)
@@ -395,6 +429,7 @@ shinyServer(function(input, output, session) {
     nclicks(nclicks() + 1)
     boot_result(data.frame(Status="Running..."))
     incc <- incidence()
+    weights <- get_weights()
 
     progress <- AsyncProgress$new(message="Generating Bootstrap Samples")
     prog <- function(i, strata, nstrata){
@@ -407,18 +442,52 @@ shinyServer(function(input, output, session) {
     result <- finally(
                 catch(
                   future({
+                    # Distinct local names: assigning to `rep_weights` or
+                    # `type` here would make future treat them as locals
+                    # and skip exporting the enclosing values.
+                    rep_weights_use <- rep_weights
+                    type_use <- type
+                    if(use_design){
+                      # Generate bootstrap replicate weights from the
+                      # declared survey design (inside the future so a
+                      # large design does not freeze the UI).
+                      des <- if(!is.null(design_clusters) && !is.null(design_strata)){
+                        survey::svydesign(id = ~design_clusters,
+                                          strata = ~design_strata,
+                                          weights = ~weights,
+                                          data = data.frame(design_clusters,
+                                                            design_strata,
+                                                            weights))
+                      }else if(!is.null(design_clusters)){
+                        survey::svydesign(id = ~design_clusters,
+                                          weights = ~weights,
+                                          data = data.frame(design_clusters,
+                                                            weights))
+                      }else{
+                        survey::svydesign(id = ~1,
+                                          strata = ~design_strata,
+                                          weights = ~weights,
+                                          data = data.frame(design_strata,
+                                                            weights))
+                      }
+                      rdes <- survey::as.svrepdesign(des, type = "bootstrap",
+                                                     compress = FALSE,
+                                                     replicates = nrep)
+                      rep_weights_use <- rdes$repweights * weights
+                      type_use <- "bootstrap"
+                    }
                     blist <- list()
                     nstrata <- length(incc)
                     for(i in seq_len(nstrata)){
                       callback <- function(k) prog(k, i, nstrata)
-                      if(is.null(rep_weights))
+                      if(is.null(rep_weights_use))
                         boot <- as.data.frame(summary(bootstrap_incidence(incc[[i]],
                                                                           nrep=nrep,
                                                                           show_progress=callback)))
                       else
                         boot <- as.data.frame(summary(bootstrap_incidence(incc[[i]],
-                                                                          rep_weights=rep_weights,
-                                                                          type=type,
+                                                                          rep_weights=rep_weights_use,
+                                                                          type=type_use,
                                                                           show_progress=callback)))
                       if(stratified){
                         boot <- cbind(names(incc)[i], boot)

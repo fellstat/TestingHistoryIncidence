@@ -61,13 +61,23 @@ shinyUI(
                            c("")),
             selectizeInput("strata", "Stratify By (Optional):",
                            c("")),
-            pickerInput(inputId = "rep_weights",
-                        label = "Replication Weights (Optional):",
-                        choices = c(""),
-                        multiple=TRUE,
-                        options = list(`actions-box` = TRUE,
-                                       `live-search`=TRUE,
-                                       `none-selected-text`="Choose Variable"))
+            tabsetPanel(
+              tabPanel("Replicates",
+                pickerInput(inputId = "rep_weights",
+                            label = "Replication Weights (Optional):",
+                            choices = c(""),
+                            multiple=TRUE,
+                            options = list(`actions-box` = TRUE,
+                                           `live-search`=TRUE,
+                                           `none-selected-text`="Choose Variable"))
+              ),
+              tabPanel("Design",
+                selectizeInput("design_clusters", "Clusters (Optional):",
+                               c("")),
+                selectizeInput("design_strata", "Strata (Optional):",
+                               c(""))
+              )
+            )
           ),
           width=5),
           mainPanel(

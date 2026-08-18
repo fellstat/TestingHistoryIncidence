@@ -87,4 +87,9 @@ for(j in 1:100){
   csv[[paste0("repwt", j)]] <- csv$weights * cnt
 }
 
+# Primary sampling units for the Design tab demo, nested within area so a
+# clusters + strata design is well-formed. (Drawn after all other columns
+# so adding it left the earlier columns' RNG stream unchanged.)
+csv$psu <- paste0(csv$area, "_", sample(1:150, n_app, replace = TRUE))
+
 write.csv(csv, "inst/shiny_ui/tstdat.csv", row.names = FALSE)

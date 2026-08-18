@@ -17,6 +17,8 @@ devtools::install_github("fellstat/TestingHistoryIncidence", dependencies="Sugge
 
 
 * For a more detailed description of what can be done with the ``TestingHistoryIncidence`` package, **[see the introductory vignette](http://htmlpreview.github.io/?https://github.com/fellstat/TestingHistoryIncidence/blob/master/inst/doc/tst_hist_vig.html)**.
+* A 15 minute video documenting the various options of the UI and how to use them is available **[here](https://www.youtube.com/watch?v=YVPcLLs9zxc&t=08s)**.
+* See the wiki guide for the interface **[here](https://github.com/fellstat/TestingHistoryIncidence/wiki/Shiny-App-Documentation)**.
 
 ## Shiny User Interface
 

@@ -104,6 +104,45 @@ test_that("weighted, stratified, replicate-weight analysis runs end to end", {
   })
 })
 
+test_that("survey-design inputs generate replicate weights and run end to end", {
+  skip_if(app_dir == "", "shiny_ui not installed")
+  app <- shiny::shinyAppDir(app_dir)
+  on.exit(future::plan(future::sequential), add = TRUE)
+  shiny::testServer(app, {
+    future::plan(future::sequential)
+    session$setInputs(file1 = list(datapath = csv_path),
+                      hiv = "hiv", report_pos = "report_pos",
+                      ever_test = "ever_test", last_test = "last_test",
+                      last_test_lower = "", last_test_upper = "",
+                      biomarker_art = "biomarker_art", low_viral = "low_viral",
+                      age = "age", weights = "weights", strata = "",
+                      design_clusters = "psu", design_strata = "area",
+                      testing_debut_age = 15, distribution = "Weibull",
+                      uniform_missreport = "False", nrep = 4)
+    invisible(output$inc_results)
+    expect_false(is.null(incidence()))
+
+    # A design without weights must refuse without consuming the guard.
+    session$setInputs(weights = "", run = 1)
+    invisible(output$inc_results)
+    expect_equal(nclicks(), 0)
+
+    session$setInputs(weights = "weights")
+    invisible(output$inc_results)
+    session$setInputs(run = 2)
+    for(i in 1:200){
+      later::run_now(0.05)
+      if(nclicks() == 0 && !is.null(boot_result()) &&
+         is.null(boot_result()$Status)) break
+    }
+    expect_equal(nclicks(), 0)
+    br <- boot_result()
+    expect_false(is.null(br))
+    expect_true("incidence" %in% names(br))
+    expect_true(all(is.finite(br$se)))
+  })
+})
+
 test_that("C-6: the open-ended top bin gets an infinite upper bound", {
   skip_if(app_dir == "", "shiny_ui not installed")
   # Bounded-time data as it would arrive: binned lower bounds, with the
