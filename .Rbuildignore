@@ -6,4 +6,5 @@
 ^\.DS_Store$
 ^CODE_REVIEW\.md$
 ^FIX_PLAN\.md$
+^MATHEMATICS\.md$
 ^data-raw$

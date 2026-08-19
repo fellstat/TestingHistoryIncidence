@@ -144,6 +144,110 @@ test_that("invalid testing_debut_age errors clearly instead of crashing the solv
     "greater than or equal to testing_debut_age")
 })
 
+test_that("D12: single-valued report_pos among positives is a boundary, not an error", {
+  data(tstdat)
+  # Unstratified: every positive reports undiagnosed (report_pos is then
+  # single-valued over the whole sample); supplied misreporting parameters.
+  rp <- tstdat$report_pos
+  rp[tstdat$hiv] <- FALSE
+  inc <- with(tstdat, testing_incidence(rp, hiv, ever_test, last_test,
+                ptruth = 0.85, ptreated = 0.4))
+  expect_equal(inc$psay_undiag, 1)
+  expect_equal(inc$pundiag, 1)
+  expect_true(is.finite(inc$incidence) && inc$incidence > 0)
+
+  # Stratified, the reported field shape: in the youngest stratum every
+  # positive reports undiagnosed or is missing, and none is treated; pooled
+  # misreporting comes from the other strata via uniform_missreport.
+  age <- rep(15:64, 200)
+  young_pos <- age < 25 & tstdat$hiv
+  rp2 <- tstdat$report_pos
+  rp2[young_pos] <- FALSE
+  rp2[which(young_pos)[seq(1, sum(young_pos), by = 2)]] <- NA
+  ba <- tstdat$biomarker_art; lv <- tstdat$low_viral
+  ba[young_pos] <- FALSE; lv[young_pos] <- FALSE
+  # The boundary stratum's inflated stock can push a neighboring group to
+  # the D10 zero boundary on this construction; that warning is legitimate.
+  inc <- withCallingHandlers(
+    with(tstdat, testing_incidence(rp2, hiv, ever_test, last_test,
+                biomarker_art = ba, low_viral = lv,
+                age = age, testing_debut_age = 13,
+                age_breaks = c(25, 35, 45, 55),
+                uniform_missreport = TRUE)),
+    thi_boundary = function(w) invokeRestart("muffleWarning"))
+  expect_equal(inc$pundiag[1], 1)
+  expect_true(all(inc$incidence >= 0))
+  expect_true(all(is.finite(inc$incidence)))
+})
+
+test_that("D13: a sample or stratum with no HIV positives yields zero incidence", {
+  data(tstdat)
+  # Unstratified: no positives anywhere.
+  inc <- with(tstdat, testing_incidence(report_pos, hiv = rep(FALSE, nrow(tstdat)),
+                ever_test, last_test))
+  expect_equal(inc$incidence, 0)
+  expect_equal(inc$phiv, 0)
+  expect_true(is.na(inc$pundiag))
+  expect_true(is.na(inc$transmission))
+  expect_true(is.finite(inc$tid) && inc$tid > 0)   # fit on negatives still runs
+
+  # Stratified: the youngest stratum has no positives; its stock is zero
+  # and the exact triangular solve returns zero incidence for it.
+  age <- rep(15:64, 200)
+  hiv2 <- tstdat$hiv
+  hiv2[age < 25] <- FALSE
+  ba <- tstdat$biomarker_art; lv <- tstdat$low_viral
+  ba[age < 25] <- FALSE; lv[age < 25] <- FALSE
+  inc <- withCallingHandlers(
+    with(tstdat, testing_incidence(report_pos, hiv2, ever_test, last_test,
+                  biomarker_art = ba, low_viral = lv,
+                  age = age, testing_debut_age = 13,
+                  age_breaks = c(25, 35, 45, 55),
+                  uniform_missreport = TRUE)),
+    thi_boundary = function(w) invokeRestart("muffleWarning"))
+  expect_equal(inc$phiv[1], 0)
+  expect_equal(inc$incidence[1], 0)
+  expect_true(all(is.finite(inc$incidence) & inc$incidence >= 0))
+
+  # No HIV negatives is genuinely inestimable and errors clearly.
+  expect_error(
+    with(tstdat, testing_incidence(report_pos, hiv = rep(TRUE, nrow(tstdat)),
+           ever_test, last_test)),
+    "At least one HIV negative")
+})
+
+test_that("D12: inestimable misreporting parameters error clearly", {
+  data(tstdat)
+  # All treated cases have missing report_pos: ptruth cannot be estimated.
+  trt <- (tstdat$low_viral | tstdat$biomarker_art) & tstdat$hiv
+  rp <- tstdat$report_pos
+  rp[trt] <- NA
+  expect_error(
+    with(tstdat, testing_incidence(rp, hiv, ever_test, last_test,
+           biomarker_art = biomarker_art, low_viral = low_viral)),
+    "Unable to estimate ptruth")
+  # No positive with observed report_pos at all: caught by .check_params.
+  rp2 <- tstdat$report_pos
+  rp2[tstdat$hiv] <- NA
+  expect_error(
+    with(tstdat, testing_incidence(rp2, hiv, ever_test, last_test)),
+    "non-missing for at least one HIV positive")
+})
+
+test_that("D11: the misreporting-adjusted undiagnosed proportion floors at 0", {
+  data(tstdat)
+  # With no treated cases, ppos_undiag = psay_undiag (~0.356 on tstdat), so
+  # ptruth = 0.6 and ptreated = 0 make the adjustment overshoot:
+  # 1 - (1 - 0.356)/0.6 < 0.
+  expect_warning(
+    inc <- with(tstdat, testing_incidence(report_pos, hiv, ever_test, last_test,
+                  ptruth = 0.6, ptreated = 0)),
+    "floored at 0")
+  expect_equal(inc$pundiag, 0)
+  expect_equal(inc$incidence, 0)
+  expect_true(inc$psay_undiag > 0)   # observed proportions are untouched
+})
+
 test_that("D10: stratified incidence is non-negative; interior solutions equal the exact solve", {
   # A world where the unconstrained solve goes negative in two groups
   # (verified while measuring D10: seed 20260820 at n = 10000 with 3x

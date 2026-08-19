@@ -100,6 +100,23 @@ MAX_YEARS <- 200
        aids_surv=aids_surv)
 }
 
+# Estimates the misreporting parameters among HIV positives with observed
+# report_pos (FIX_PLAN.md D1, D12): ptruth = P(report | treated),
+# ptreated = P(treated | report). Computed as weighted proportions rather
+# than by positional indexing of a contingency table, so single-valued
+# report_pos cannot silently select the wrong table column.
+.estimate_misreport <- function(treated, report_pos, hiv, weights){
+  ok <- hiv & !is.na(hiv) & !is.na(report_pos)
+  w_treated <- sum(weights[ok & treated])
+  w_report <- sum(weights[ok & report_pos])
+  w_both <- sum(weights[ok & treated & report_pos])
+  if(w_treated <= 0)
+    stop("Unable to estimate ptruth: no treated cases with non-missing report_pos. Supply ptruth and ptreated explicitly.")
+  if(w_report <= 0)
+    stop("Unable to estimate ptreated: no HIV positive respondents with non-missing report_pos report being diagnosed. Supply ptruth and ptreated explicitly.")
+  list(ptruth = w_both / w_treated, ptreated = w_both / w_report)
+}
+
 .assert <- function(..., msg=NULL){
   conds <- list(...)
   exprs <- as.list(substitute(list(...)))[-1]
@@ -164,11 +181,24 @@ MAX_YEARS <- 200
     age <- age[subset]
     weights <- weights[subset]
   }
-  tbl <- wtd.table(report_pos, weights=weights)
-  .assert(length(tbl) == 2 & all(tbl > 0), msg="report_pos should have two unique values.")
+  # A sample (or stratum) with no HIV positives is estimable: the observed
+  # undiagnosed stock is zero, so incidence is zero (FIX_PLAN.md D13). HIV
+  # negatives are always required: they are the testing-history fitting
+  # population and the denominator of the incidence rate.
+  .assert(sum(weights[!hiv & !is.na(hiv)]) > 0,
+          msg="At least one HIV negative respondent is required.")
+  if(test_pop == "undiagnosed")
+    .assert(sum(weights[hiv & !is.na(hiv)]) > 0,
+            msg="test_pop='undiagnosed' requires HIV positive respondents.")
 
-  tbl <- wtd.table(hiv, weights=weights)
-  .assert(length(tbl) == 2 & all(tbl > 0), msg="hiv should have two unique values.")
+  # report_pos is only used among HIV positives (misreporting tables and
+  # the undiagnosed proportions), so the estimable requirement is at least
+  # one HIV positive respondent with an observed value (FIX_PLAN.md D12);
+  # single-valued report_pos (e.g. a stratum where no positive reports
+  # being diagnosed) is a boundary, not an error.
+  if(sum(weights[hiv & !is.na(hiv)]) > 0)
+    .assert(sum(weights[hiv & !is.na(hiv) & !is.na(report_pos)]) > 0,
+            msg="report_pos must be non-missing for at least one HIV positive respondent.")
 
   tbl <- wtd.table(ever_test, weights=weights)
   .assert(length(tbl) == 2 & all(tbl > 0), msg="ever_test should have two unique values.")
@@ -333,12 +363,13 @@ testing_incidence <- function(report_pos, hiv,
 
   if(!is.null(age_breaks)){
     if(any(treated)){
-      hp <- hiv & !is.na(hiv)
-      tlie <- wtd.table(treated[hp], !report_pos[hp], weights = weights[hp])
-      if(is.null(ptruth) & uniform_missreport)
-        ptruth <- tlie[2,1] / sum(tlie[2,])
-      if(is.null(ptreated) & uniform_missreport)
-        ptreated <- tlie[2,1] / sum(tlie[,1])
+      if(uniform_missreport && (is.null(ptruth) || is.null(ptreated))){
+        mr <- .estimate_misreport(treated, report_pos, hiv, weights)
+        if(is.null(ptruth))
+          ptruth <- mr$ptruth
+        if(is.null(ptreated))
+          ptreated <- mr$ptreated
+      }
     }else{
       if(is.null(ptruth))
         ptruth <- 1
@@ -424,7 +455,10 @@ testing_incidence <- function(report_pos, hiv,
         Q[j,i] <- weighted.mean(int, weights[gsel])
       }
     }
-    cvec <- pu * ph * mu
+    # A stratum with no positives has zero undiagnosed stock; its pu is NA
+    # (undefined conditional), so the product is formed via the stock
+    # directly (FIX_PLAN.md D13).
+    cvec <- ifelse(ph > 0, pu * ph * mu, 0)
     # Incidence rates are constrained to be non-negative: the system
     # c = (Q/12) y is solved by non-negative least squares (D10,
     # FIX_PLAN.md). When the unconstrained solution is already positive,
@@ -472,12 +506,13 @@ testing_incidence <- function(report_pos, hiv,
     if(uniform_missreport){
       # Adjust for misreporting of HIV status over the total population
       if(any(treated)){
-        hp <- hiv & !is.na(hiv)
-        tlie <- wtd.table(treated[hp], !report_pos[hp], weights = weights[hp])
-        if(is.null(ptruth) & uniform_missreport)
-          ptruth <- tlie[2,1] / sum(tlie[2,])
-        if(is.null(ptreated) & uniform_missreport)
-          ptreated <- tlie[2,1] / sum(tlie[,1])
+        if(is.null(ptruth) || is.null(ptreated)){
+          mr <- .estimate_misreport(treated, report_pos, hiv, weights)
+          if(is.null(ptruth))
+            ptruth <- mr$ptruth
+          if(is.null(ptreated))
+            ptreated <- mr$ptreated
+        }
       }else{
         if(is.null(ptruth))
           ptruth <- 1
@@ -497,15 +532,16 @@ testing_incidence <- function(report_pos, hiv,
     treated <- treated[subset]
   }
 
-  # Adjust for misreporting of HIV status. The misreporting table is
+  # Adjust for misreporting of HIV status. The misreporting parameters are
   # defined among HIV-positives (FIX_PLAN.md D1).
   if(any(treated)){
-    hp <- hiv & !is.na(hiv)
-    tlie <- wtd.table(treated[hp], !report_pos[hp], weights = weights[hp])
-    if(is.null(ptruth))
-      ptruth <- tlie[2,1] / sum(tlie[2,])
-    if(is.null(ptreated))
-      ptreated <- tlie[2,1] / sum(tlie[,1])
+    if(is.null(ptruth) || is.null(ptreated)){
+      mr <- .estimate_misreport(treated, report_pos, hiv, weights)
+      if(is.null(ptruth))
+        ptruth <- mr$ptruth
+      if(is.null(ptreated))
+        ptreated <- mr$ptreated
+    }
   }else{
     if(is.null(ptruth))
       ptruth <- 1
@@ -526,14 +562,22 @@ testing_incidence <- function(report_pos, hiv,
     time_at_risk <- rep(MAX_YEARS*12, length(last_test))
   }
 
-  tab <- wtd.table(!report_pos, hiv, weights=weights)
-  psay_undiag <- tab[2,2] / sum(tab[,2])
+  # Weighted proportions among HIV positives with observed report_pos,
+  # robust to report_pos taking a single value there (FIX_PLAN.md D12).
+  # With no positives at all, the conditional proportions are undefined
+  # (FIX_PLAN.md D13).
+  has_pos <- sum(weights[hiv & !is.na(hiv)]) > 0
+  if(has_pos){
+    hrp <- hiv & !is.na(hiv) & !is.na(report_pos)
+    psay_undiag <- sum(weights[hrp & !report_pos]) / sum(weights[hrp])
+    # proportion that say undiagnosed and are not observed to be treated
+    ppos_undiag <- sum(weights[hrp & !report_pos & !treated]) / sum(weights[hrp])
+  }else{
+    psay_undiag <- NA_real_
+    ppos_undiag <- NA_real_
+  }
 
-  # proportion that say undiagnosed and are not observed to be treated
-  tab <- wtd.table(!report_pos & !treated, hiv, weights=weights)
-  ppos_undiag <- tab[2,2] / sum(tab[,2])
-
-  phiv <- as.vector(prop.table(wtd.table(hiv, weights=weights))[2])
+  phiv <- sum(weights[hiv & !is.na(hiv)]) / sum(weights[!is.na(hiv)])
 
   # Calculate mean time since last test
   if(test_pop == "negative")
@@ -561,13 +605,32 @@ testing_incidence <- function(report_pos, hiv,
   tid <- sum(surv_dist$survival)
   ptester <- surv_dist$tau
 
+  # The misreporting adjustment can overshoot on noisy data or misspecified
+  # ptruth/ptreated; the undiagnosed proportion is floored at 0 (D11,
+  # FIX_PLAN.md).
   pundiag <- 1 - (1 - ppos_undiag) / (ptruth + ptreated * ( 1 - ptruth))
+  if(has_pos && pundiag < 0){
+    warning(warningCondition(
+      paste0("The misreporting-adjusted undiagnosed proportion was negative (",
+             signif(pundiag, 3), ") and has been floored at 0. The supplied ",
+             "or estimated ptruth/ptreated may be inconsistent with the ",
+             "observed reporting rates."),
+      class = c("thi_boundary", "thi_condition")))
+    pundiag <- 0
+  }
   # Calculate incidence
   tid <- tid / 12
-  inc <- pundiag * phiv / (tid * (1-phiv))
-
-  # Calculate transmission rate
-  trans <- pundiag / tid
+  if(has_pos){
+    inc <- pundiag * phiv / (tid * (1-phiv))
+    # Calculate transmission rate
+    trans <- pundiag / tid
+  }else{
+    # No positives: the observed undiagnosed stock P(U) is zero, so the
+    # incidence rate is zero (FIX_PLAN.md D13). Per-infected quantities
+    # are undefined.
+    inc <- 0
+    trans <- NA_real_
+  }
 
   # Format return object
   result <- data.frame(list(incidence=inc,
