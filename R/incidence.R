@@ -24,10 +24,9 @@ MAX_YEARS <- 200
   et[tm >= time_at_risk & !is.na(tm >= time_at_risk)] <- FALSE
   if(any(et, na.rm=TRUE) && !any(!et, na.rm=TRUE)){
     # Everyone in the fitting population has tested within their time at
-    # risk: the tester proportion sits at its boundary (FIX_PLAN.md D14).
-    warning(warningCondition(
-      "Everyone in the testing-history fitting population has tested within their time at risk; the tester proportion is fixed at its boundary, tau = 1.",
-      class = c("thi_boundary", "thi_condition")))
+    # risk: the tester proportion sits at its boundary, a coherent model of
+    # a saturated-testing population (FIX_PLAN.md D14). Visible in the
+    # output as ptester = 1; deliberately not a warning.
     tau <- 1
   }else{
     po <- 1 - test_surv_cond[pmin(MAX_YEARS*12-1, ceiling(time_at_risk) + 1) ]
@@ -90,10 +89,9 @@ MAX_YEARS <- 200
     # Everyone in the fitting population has tested within their time at
     # risk: the mixture term vanishes and the likelihood is increasing in
     # tau, so the tester proportion sits at its boundary. Fix tau = 1 and
-    # fit the two remaining Weibull parameters (FIX_PLAN.md D14).
-    warning(warningCondition(
-      "Everyone in the testing-history fitting population has tested within their time at risk; the tester proportion is fixed at its boundary, tau = 1.",
-      class = c("thi_boundary", "thi_condition")))
+    # fit the two remaining Weibull parameters (FIX_PLAN.md D14) — a
+    # coherent model of a saturated-testing population, visible in the
+    # output as ptester = 1 and deliberately not a warning.
     opt <- optim(function(x)weibull_lik(x[1],x[2], 1),
                  par = c(1/initial_rate,1),
                  lower=c(0,0) + .0000000001,

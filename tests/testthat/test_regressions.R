@@ -186,11 +186,12 @@ test_that("D14: an all-tested fitting population fixes tau at 1 instead of error
   lt <- tstdat$last_test
   lt[is.na(lt)] <- 6
   et <- rep(TRUE, nrow(tstdat))
+  # The boundary is a legitimate model state: no warning (author ruling).
   expect_warning(
     inc <- with(tstdat, testing_incidence(report_pos, hiv, ever_test = et,
                   last_test = lt, biomarker_art = biomarker_art,
                   low_viral = low_viral)),
-    "tau = 1")
+    regexp = NA)
   expect_equal(inc$ptester, 1)
   expect_true(is.finite(inc$incidence) && inc$incidence > 0)
   # With tau = 1 the AIDS-only mixture component vanishes, so E[TID] is
@@ -202,7 +203,7 @@ test_that("D14: an all-tested fitting population fixes tau at 1 instead of error
     ince <- with(tstdat, testing_incidence(report_pos, hiv, ever_test = et,
                    last_test = lt, biomarker_art = biomarker_art,
                    low_viral = low_viral, distribution = "empirical")),
-    "tau = 1")
+    regexp = NA)
   expect_equal(ince$ptester, 1)
 
   # A stratum that is all-tested works within a stratified fit.
