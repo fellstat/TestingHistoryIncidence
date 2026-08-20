@@ -22,13 +22,22 @@ MAX_YEARS <- 200
   # Calculate tau=P(TESTER) Taking into account censoring
   et <- ever_test
   et[tm >= time_at_risk & !is.na(tm >= time_at_risk)] <- FALSE
-  po <- 1 - test_surv_cond[pmin(MAX_YEARS*12-1, ceiling(time_at_risk) + 1) ]
-  tau_lik <- function(tau) {
-    val <- (et * log(tau * po) + (!et) * log(1-tau * po)) * weights
-    val[!is.finite(val)] <- NA
-    sum(val, na.rm=TRUE)
+  if(any(et, na.rm=TRUE) && !any(!et, na.rm=TRUE)){
+    # Everyone in the fitting population has tested within their time at
+    # risk: the tester proportion sits at its boundary (FIX_PLAN.md D14).
+    warning(warningCondition(
+      "Everyone in the testing-history fitting population has tested within their time at risk; the tester proportion is fixed at its boundary, tau = 1.",
+      class = c("thi_boundary", "thi_condition")))
+    tau <- 1
+  }else{
+    po <- 1 - test_surv_cond[pmin(MAX_YEARS*12-1, ceiling(time_at_risk) + 1) ]
+    tau_lik <- function(tau) {
+      val <- (et * log(tau * po) + (!et) * log(1-tau * po)) * weights
+      val[!is.finite(val)] <- NA
+      sum(val, na.rm=TRUE)
+    }
+    tau <- optimise(tau_lik, interval = c(0,1), maximum = TRUE)$maximum
   }
-  tau <- optimise(tau_lik, interval = c(0,1), maximum = TRUE)$maximum
 
   # Calculate competing risk survival function
   aids_surv <- 1 - aids_dist(times)
@@ -57,6 +66,9 @@ MAX_YEARS <- 200
     last_upper[!is.na(last_upper) & last_upper <= last_test] <- last_test[!is.na(last_upper) & last_upper <= last_test] + 1
   }
 
+  if(!any(event & !is.na(last_test), na.rm=TRUE))
+    stop("No observed testing times in the fitting population; the testing time distribution cannot be estimated.")
+
   # Fit a weibull distribtion to get P(TID | TESTER)
   weibull_lik <- function(scale, k, tau){
     p <- function(x) suppressWarnings(pweibull(x, scale=scale,shape=k))
@@ -74,11 +86,28 @@ MAX_YEARS <- 200
     -lik
   }
 
-  opt <- optim(function(x)weibull_lik(x[1],x[2], x[3]),
-               par = c(1/initial_rate,1, .5),
-               lower=c(0,0,0) + .0000000001,
-               upper=c(Inf, Inf, 1 - .0000000001),
-               method="L-BFGS-B")
+  if(any(event, na.rm=TRUE) && !any(!event, na.rm=TRUE)){
+    # Everyone in the fitting population has tested within their time at
+    # risk: the mixture term vanishes and the likelihood is increasing in
+    # tau, so the tester proportion sits at its boundary. Fix tau = 1 and
+    # fit the two remaining Weibull parameters (FIX_PLAN.md D14).
+    warning(warningCondition(
+      "Everyone in the testing-history fitting population has tested within their time at risk; the tester proportion is fixed at its boundary, tau = 1.",
+      class = c("thi_boundary", "thi_condition")))
+    opt <- optim(function(x)weibull_lik(x[1],x[2], 1),
+                 par = c(1/initial_rate,1),
+                 lower=c(0,0) + .0000000001,
+                 upper=c(Inf, Inf),
+                 method="L-BFGS-B")
+    tau <- 1
+  }else{
+    opt <- optim(function(x)weibull_lik(x[1],x[2], x[3]),
+                 par = c(1/initial_rate,1, .5),
+                 lower=c(0,0,0) + .0000000001,
+                 upper=c(Inf, Inf, 1 - .0000000001),
+                 method="L-BFGS-B")
+    tau <- opt$par[3]
+  }
   if(opt$convergence != 0)
     warning(warningCondition(
       paste0("Weibull fit did not converge (optim code ", opt$convergence,
@@ -87,7 +116,6 @@ MAX_YEARS <- 200
       class = c("thi_nonconvergence", "thi_condition")))
   times <- seq(from=0,to=MAX_YEARS*12, by=1)
   test_surv_cond <- 1 - pweibull(times, scale=opt$par[1],shape=opt$par[2])
-  tau <- opt$par[3]
 
   # Calculate competing risk survival function
   aids_surv <- 1 - aids_dist(times)
@@ -200,8 +228,11 @@ MAX_YEARS <- 200
     .assert(sum(weights[hiv & !is.na(hiv) & !is.na(report_pos)]) > 0,
             msg="report_pos must be non-missing for at least one HIV positive respondent.")
 
-  tbl <- wtd.table(ever_test, weights=weights)
-  .assert(length(tbl) == 2 & all(tbl > 0), msg="ever_test should have two unique values.")
+  # ever_test carries no blanket two-value requirement (FIX_PLAN.md D14):
+  # an all-tested fitting population is the tau = 1 boundary, handled in
+  # the survival fits, and an all-never-tested one errors there with a
+  # specific message. tau is identified within the fitting population, not
+  # the full sample, so the requirement lives at the fit.
   .assert(all(na.omit(last_upper >= last_test)),
           msg="last_upper must be greater than or equal to last_test.")
   .assert(all(na.omit(age >= testing_debut_age)),

@@ -57,6 +57,29 @@ test_that("empirical path recovers truth (equal weights)", {
   .validate_scenario(oversample = 1, distribution = "empirical")
 })
 
+test_that("a saturated-testing world (tau = 1) recovers truth at the boundary", {
+  # D14: with every member of the fitting population tested, tau is fixed
+  # at its boundary and TID has no AIDS tail. Measured 2026-08-20: 10-seed
+  # mean incidence deviation -3.2%, matching the discrete-month convention
+  # bias (+0.5 months on E[TID] ~ 14 months); ptester exactly 1.
+  runs <- t(sapply(1:10, function(seed){
+    set.seed(seed)
+    dat <- sim_testing_data(n = 20000, tau = 1)
+    tr <- attr(dat, "truth")
+    est <- withCallingHandlers(
+      with(dat, testing_incidence(report_pos, hiv, ever_test, last_test,
+            biomarker_art = biomarker_art, low_viral = low_viral,
+            aids_dist = tr$aids_dist)),
+      thi_boundary = function(w) invokeRestart("muffleWarning"))
+    c(inc = est$incidence, ptester = est$ptester, tid = est$tid * 12)
+  }))
+  set.seed(1)
+  truth <- attr(sim_testing_data(n = 10, tau = 1), "truth")
+  expect_lt(abs(mean(runs[, "inc"]) / truth$incidence - 1), 0.12)
+  expect_equal(unname(runs[, "ptester"]), rep(1, 10))
+  expect_lt(abs(mean(runs[, "tid"]) / truth$e_tid_months - 1), 0.08)
+})
+
 # Age-stratified (Q-matrix) path, WITH the D9 frame cap (applied
 # 2026-08-18). Measured with the cap (n = 50000, 100 seeds, ages
 # Uniform(15, 65), true group incidence 0.010/0.008/0.005/0.003/0.002 per

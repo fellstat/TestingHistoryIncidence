@@ -180,6 +180,57 @@ test_that("D12: single-valued report_pos among positives is a boundary, not an e
   expect_true(all(is.finite(inc$incidence)))
 })
 
+test_that("D14: an all-tested fitting population fixes tau at 1 instead of erroring", {
+  data(tstdat)
+  # Everyone has tested: fill the never-testers with a testing time.
+  lt <- tstdat$last_test
+  lt[is.na(lt)] <- 6
+  et <- rep(TRUE, nrow(tstdat))
+  expect_warning(
+    inc <- with(tstdat, testing_incidence(report_pos, hiv, ever_test = et,
+                  last_test = lt, biomarker_art = biomarker_art,
+                  low_viral = low_viral)),
+    "tau = 1")
+  expect_equal(inc$ptester, 1)
+  expect_true(is.finite(inc$incidence) && inc$incidence > 0)
+  # With tau = 1 the AIDS-only mixture component vanishes, so E[TID] is
+  # bounded by the testing-time scale rather than the AIDS tail.
+  expect_lt(inc$tid, 2)
+
+  # Same boundary on the empirical path gives tau = 1 exactly.
+  expect_warning(
+    ince <- with(tstdat, testing_incidence(report_pos, hiv, ever_test = et,
+                   last_test = lt, biomarker_art = biomarker_art,
+                   low_viral = low_viral, distribution = "empirical")),
+    "tau = 1")
+  expect_equal(ince$ptester, 1)
+
+  # A stratum that is all-tested works within a stratified fit.
+  age <- rep(15:64, 200)
+  lt2 <- tstdat$last_test
+  et2 <- tstdat$ever_test
+  young_neg <- age < 25 & !tstdat$hiv
+  lt2[young_neg & is.na(lt2)] <- 6
+  et2[young_neg] <- TRUE
+  inc2 <- withCallingHandlers(
+    with(tstdat, testing_incidence(report_pos, hiv, ever_test = et2,
+                  last_test = lt2, biomarker_art = biomarker_art,
+                  low_viral = low_viral, age = age, testing_debut_age = 13,
+                  age_breaks = c(25, 35, 45, 55),
+                  uniform_missreport = TRUE)),
+    thi_boundary = function(w) invokeRestart("muffleWarning"))
+  expect_equal(inc2$ptester[1], 1)
+  expect_true(all(is.finite(inc2$incidence)))
+
+  # The mirror case, an all-never-tested fitting population, is genuinely
+  # inestimable and errors with a specific message.
+  expect_error(
+    with(tstdat, testing_incidence(report_pos, hiv,
+           ever_test = rep(FALSE, nrow(tstdat)),
+           last_test = rep(NA_real_, nrow(tstdat)))),
+    "cannot be estimated")
+})
+
 test_that("D13: a sample or stratum with no HIV positives yields zero incidence", {
   data(tstdat)
   # Unstratified: no positives anywhere.
