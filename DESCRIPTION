@@ -5,7 +5,8 @@ Version: 0.1.0
 Authors@R: person("Ian", "Fellows", email = "ian@fellstat.com",
     role = c("aut", "cre"))
 Description: Utilizes cross-sectional survey data containing information on
-    participants' testing history and diagnosis to estimate incidence.
+    participants' testing history and diagnosis to estimate incidence. Also provides
+    the Osmond estimator, which uses time since the debut of a risk behaviour.
 URL: https://github.com/fellstat/TestingHistoryIncidence
 BugReports: https://github.com/fellstat/TestingHistoryIncidence/issues
 License: MIT + file LICENSE

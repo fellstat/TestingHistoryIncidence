@@ -224,6 +224,23 @@ pander(summary(boots))
 ```
 
 
+## The Osmond Estimator
+
+The package also provides the Osmond estimator, which does not use testing history. Each individual is treated as a member of a retrospective cohort, observed from the debut of the risk behaviour (for example, first sex or first injection) to the survey interview. Incidence is the number of infections divided by the person-years at risk. HIV negative individuals contribute all of their time since debut. HIV positive individuals contribute half of it, which places infection at the midpoint.
+
+The synthetic dataset has no debut age, so we generate one purely to illustrate the call. The resulting value is not meaningful.
+
+```{r}
+set.seed(2)
+debut_age <- pmin(age, sample(15:20, 10000, replace = TRUE))
+osm <- osmond_incidence(hiv, age, debut_age, weights = weights, subset = age < 25)
+```
+```{r, echo=FALSE, results="asis"}
+pander(osm)
+```
+
+The estimate is an average rate of infection over the time since debut. The estimate from `testing_incidence` is an average over the time between infection and diagnosis, which is usually a shorter and more recent period, so the two are not directly comparable. It assumes that individuals were HIV negative at debut, that the rate of infection has been constant, and that HIV positive and HIV negative individuals are equally likely to be in the sample. These assumptions are most plausible when time since debut is short, which is why the example uses `subset` to restrict to those under 25. Infections acquired before debut bias the estimate upward. No uncertainty estimate is provided for this estimator.
+
 ```{r, echo=FALSE}
 detach(tstdat)
 ```

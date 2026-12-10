@@ -117,6 +117,15 @@ boots <- bootstrap_incidence(inc, rep_weights = rep_weights, type="bootstrap")
 pander(summary(boots))
 
 
+## -----------------------------------------------------------------------------
+set.seed(2)
+debut_age <- pmin(age, sample(15:20, 10000, replace = TRUE))
+osm <- osmond_incidence(hiv, age, debut_age, weights = weights, subset = age < 25)
+
+## ----echo=FALSE, results="asis"-----------------------------------------------
+pander(osm)
+
+
 ## ----echo=FALSE---------------------------------------------------------------
 detach(tstdat)
 
